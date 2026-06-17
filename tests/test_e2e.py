@@ -28,6 +28,17 @@ class EndToEndTest(unittest.TestCase):
         self.assertIn("需要你再次确认", response)
         self.assertEqual(runtime.state, DialogueState.AWAITING_CONFIRM)
 
+    def test_driving_window_confirmation_follow_up_executes_pending_command(self):
+        runtime = DialogueRuntime(vehicle_state=VehicleState(speed_kph=50))
+
+        first_response = runtime.handle("打开副驾车窗一点")
+        second_response = runtime.handle("确认", user_confirmed=True)
+
+        self.assertIn("需要你再次确认", first_response)
+        self.assertEqual(runtime.state, DialogueState.IDLE)
+        self.assertIn("passenger 车窗已打开到 30%", second_response)
+        self.assertEqual(runtime.vehicle.state.passenger_window_percent, 30)
+
 
 if __name__ == "__main__":
     unittest.main()
