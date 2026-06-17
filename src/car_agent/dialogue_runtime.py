@@ -1,0 +1,65 @@
+from __future__ import annotations
+
+from car_agent.knowledge import KnowledgeService
+from car_agent.models import DialogueState, GatewayDecisionType, IntentType, VehicleState
+from car_agent.orchestrator import Orchestrator
+from car_agent.safety_gateway import SafetyGateway
+from car_agent.tool_registry import ToolRegistry
+from car_agent.vehicle_simulator import VehicleSimulator
+
+
+class DialogueRuntime:
+    def __init__(self, vehicle_state: VehicleState | None = None):
+        self.state = DialogueState.IDLE
+        self.registry = ToolRegistry.default()
+        self.gateway = SafetyGateway(self.registry)
+        self.vehicle = VehicleSimulator(vehicle_state or VehicleState())
+        self.knowledge = KnowledgeService()
+        self.orchestrator = Orchestrator()
+        self._counter = 0
+
+    def handle(self, user_text: str, user_confirmed: bool = False) -> str:
+        self.state = DialogueState.UNDERSTANDING
+        plan = self.orchestrator.plan(user_text)
+
+        self.state = DialogueState.PLANNING
+
+        if plan.intent == IntentType.CHAT:
+            self.state = DialogueState.SPEAKING
+            self.state = DialogueState.IDLE
+            return "我在，这个问题我可以陪你聊。"
+
+        if plan.tool == "search_weather":
+            self.state = DialogueState.SPEAKING
+            answer = self.knowledge.search_weather(str(plan.args["location"]))
+            self.state = DialogueState.IDLE
+            return answer
+
+        if plan.tool == "search_charging_stations":
+            self.state = DialogueState.SPEAKING
+            answer = self.knowledge.search_charging_stations()
+            self.state = DialogueState.IDLE
+            return answer
+
+        if plan.tool == "retrieve_vehicle_manual":
+            self.state = DialogueState.SPEAKING
+            answer = self.knowledge.retrieve_vehicle_manual(str(plan.args["query"]))
+            self.state = DialogueState.IDLE
+            return answer
+
+        decision = self.gateway.decide(plan, self.vehicle.state, user_confirmed=user_confirmed)
+        if decision.decision == GatewayDecisionType.CONFIRM:
+            self.state = DialogueState.AWAITING_CONFIRM
+            return decision.message_for_user
+        if decision.decision == GatewayDecisionType.REJECT:
+            self.state = DialogueState.FAILED
+            return decision.message_for_user
+
+        self.state = DialogueState.EXECUTING_TOOL
+        self._counter += 1
+        result = self.vehicle.execute(f"cmd_{self._counter:03d}", plan)
+
+        self.state = DialogueState.SPEAKING
+        message = result.message_for_user
+        self.state = DialogueState.IDLE
+        return message
