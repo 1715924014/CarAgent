@@ -26,6 +26,36 @@ class ToolRegistryTest(unittest.TestCase):
 
         self.assertEqual(str(ctx.exception), "ARG_OUT_OF_RANGE:percentage")
 
+    def test_metadata_args_are_immutable(self):
+        metadata = self.registry.get("open_window")
+
+        with self.assertRaises(AttributeError):
+            metadata.args.clear()
+
+    def test_open_window_requires_percentage(self):
+        with self.assertRaises(ValidationError) as ctx:
+            self.registry.validate("open_window", {"position": "passenger"})
+
+        self.assertEqual(str(ctx.exception), "MISSING_ARG:percentage")
+
+    def test_open_window_rejects_percentage_type_mismatch(self):
+        with self.assertRaises(ValidationError) as ctx:
+            self.registry.validate("open_window", {"position": "passenger", "percentage": "30"})
+
+        self.assertEqual(str(ctx.exception), "ARG_TYPE:percentage")
+
+    def test_open_window_rejects_bool_percentage(self):
+        with self.assertRaises(ValidationError) as ctx:
+            self.registry.validate("open_window", {"position": "passenger", "percentage": True})
+
+        self.assertEqual(str(ctx.exception), "ARG_TYPE:percentage")
+
+    def test_open_window_rejects_position_enum_mismatch(self):
+        with self.assertRaises(ValidationError) as ctx:
+            self.registry.validate("open_window", {"position": "roof", "percentage": 30})
+
+        self.assertEqual(str(ctx.exception), "ARG_ENUM:position")
+
     def test_hvac_temperature_validates_range(self):
         with self.assertRaises(ValidationError) as ctx:
             self.registry.validate("set_hvac_temperature", {"zone": "front", "temperature_c": 5})

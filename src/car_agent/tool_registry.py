@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Mapping
 
-from car_agent.models import RiskLevel
+from car_agent.models import FrozenDict, RiskLevel
 
 
 class ValidationError(ValueError):
@@ -27,7 +27,10 @@ class ToolMetadata:
     permission: str
     requires_local_gate: bool
     requires_user_confirm_when_driving: bool
-    args: dict[str, ArgRule]
+    args: Mapping[str, ArgRule]
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "args", FrozenDict(self.args))
 
 
 class ToolRegistry:
@@ -122,6 +125,8 @@ class ToolRegistry:
             if arg_name not in args:
                 continue
             value = args[arg_name]
+            if rule.kind is int and isinstance(value, bool):
+                raise ValidationError(f"ARG_TYPE:{arg_name}")
             if not isinstance(value, rule.kind):
                 raise ValidationError(f"ARG_TYPE:{arg_name}")
             if rule.enum is not None and value not in rule.enum:
