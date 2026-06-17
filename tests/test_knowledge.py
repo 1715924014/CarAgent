@@ -1,0 +1,35 @@
+import unittest
+
+from car_agent.knowledge import KnowledgeService
+
+
+class KnowledgeServiceTest(unittest.TestCase):
+    def setUp(self):
+        self.service = KnowledgeService()
+
+    def test_weather_answer_is_short(self):
+        answer = self.service.search_weather("目的地")
+
+        self.assertIn("目的地", answer)
+        self.assertLessEqual(len(answer), 80)
+
+    def test_charging_station_answer_mentions_distance(self):
+        answer = self.service.search_charging_stations()
+
+        self.assertIn("2.3 公里", answer)
+        self.assertIn("空闲桩", answer)
+
+    def test_manual_answer_for_tire_pressure(self):
+        answer = self.service.retrieve_vehicle_manual("胎压报警是什么意思")
+
+        self.assertIn("胎压", answer)
+        self.assertIn("车主手册", answer)
+
+    def test_manual_unknown_answer_is_honest(self):
+        answer = self.service.retrieve_vehicle_manual("飞行模式怎么打开")
+
+        self.assertIn("没有在当前车辆资料中找到", answer)
+
+
+if __name__ == "__main__":
+    unittest.main()
