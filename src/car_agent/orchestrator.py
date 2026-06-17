@@ -5,9 +5,24 @@ import re
 from car_agent.models import IntentType, RiskLevel, ToolPlan
 
 
+def _is_blocked_window_control_text(text: str) -> bool:
+    return any(token in text for token in ("不要", "别", "不")) or any(
+        token in text for token in ("打不开", "怎么办", "故障", "失灵")
+    )
+
+
 class Orchestrator:
     def plan(self, user_text: str) -> ToolPlan:
         text = user_text.strip()
+
+        if "胎压" in text or "报警" in text:
+            return ToolPlan(
+                intent=IntentType.MANUAL_QA,
+                tool="retrieve_vehicle_manual",
+                args={"query": text},
+                risk_level=RiskLevel.LOW,
+                requires_local_gate=False,
+            )
 
         hvac_match = re.search(r"空调.*?(\d{2})\s*度", text)
         if hvac_match:
@@ -30,7 +45,11 @@ class Orchestrator:
                 user_confirmation_text="我来把空调调暖一点。",
             )
 
-        if "车窗" in text and ("打开" in text or "开" in text):
+        if (
+            "车窗" in text
+            and ("打开" in text or "开" in text)
+            and not _is_blocked_window_control_text(text)
+        ):
             return ToolPlan(
                 intent=IntentType.VEHICLE_CONTROL,
                 tool="open_window",
@@ -54,15 +73,6 @@ class Orchestrator:
                 intent=IntentType.ONLINE_QA,
                 tool="search_weather",
                 args={"location": "目的地"},
-                risk_level=RiskLevel.LOW,
-                requires_local_gate=False,
-            )
-
-        if "胎压" in text or "报警" in text:
-            return ToolPlan(
-                intent=IntentType.MANUAL_QA,
-                tool="retrieve_vehicle_manual",
-                args={"query": text},
                 risk_level=RiskLevel.LOW,
                 requires_local_gate=False,
             )

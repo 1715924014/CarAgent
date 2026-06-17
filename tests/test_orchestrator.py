@@ -34,11 +34,45 @@ class OrchestratorTest(unittest.TestCase):
         self.assertEqual(plan.intent, IntentType.MANUAL_QA)
         self.assertEqual(plan.tool, "retrieve_vehicle_manual")
 
+    def test_routes_coolant_alarm_to_manual(self):
+        plan = self.orchestrator.plan("冷却液报警是什么意思")
+
+        self.assertEqual(plan.intent, IntentType.MANUAL_QA)
+        self.assertEqual(plan.tool, "retrieve_vehicle_manual")
+
+    def test_does_not_open_window_for_negated_command(self):
+        plan = self.orchestrator.plan("不要打开车窗")
+
+        self.assertNotEqual(plan.tool, "open_window")
+
+    def test_does_not_open_window_for_troubleshooting_question(self):
+        plan = self.orchestrator.plan("车窗打不开怎么办")
+
+        self.assertNotEqual(plan.tool, "open_window")
+
+    def test_parses_charging_station_search(self):
+        plan = self.orchestrator.plan("导航到最近的充电站")
+
+        self.assertEqual(plan.intent, IntentType.ONLINE_QA)
+        self.assertEqual(plan.tool, "search_charging_stations")
+
+    def test_parses_music_command(self):
+        plan = self.orchestrator.plan("放点轻音乐")
+
+        self.assertEqual(plan.intent, IntentType.VEHICLE_CONTROL)
+        self.assertEqual(plan.tool, "play_media")
+
     def test_parses_weather_question(self):
         plan = self.orchestrator.plan("今天目的地天气怎么样")
 
         self.assertEqual(plan.intent, IntentType.ONLINE_QA)
         self.assertEqual(plan.tool, "search_weather")
+
+    def test_unknown_text_falls_back_to_chat(self):
+        plan = self.orchestrator.plan("随便聊两句")
+
+        self.assertEqual(plan.intent, IntentType.CHAT)
+        self.assertIsNone(plan.tool)
 
 
 if __name__ == "__main__":
