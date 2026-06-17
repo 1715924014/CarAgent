@@ -25,10 +25,22 @@ class KnowledgeServiceTest(unittest.TestCase):
         self.assertIn("胎压", answer)
         self.assertIn("车主手册", answer)
 
+    def test_manual_answer_for_air_conditioning(self):
+        answer = self.service.retrieve_vehicle_manual("空调怎么调")
+
+        self.assertIn("空调温度", answer)
+        self.assertIn("16 到 30 度", answer)
+
     def test_manual_unknown_answer_is_honest(self):
         answer = self.service.retrieve_vehicle_manual("飞行模式怎么打开")
 
         self.assertIn("没有在当前车辆资料中找到", answer)
+
+    def test_manual_engine_alert_uses_unknown_answer(self):
+        answer = self.service.retrieve_vehicle_manual("发动机报警是什么意思")
+
+        self.assertIn("没有在当前车辆资料中找到", answer)
+        self.assertNotIn("胎压报警", answer)
 
 
 if __name__ == "__main__":

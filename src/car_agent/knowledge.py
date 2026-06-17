@@ -9,7 +9,7 @@ class KnowledgeService:
         return "最近的可用快充站在 2.3 公里外，当前有 4 个空闲桩，我可以帮你导航过去。"
 
     def retrieve_vehicle_manual(self, query: str) -> str:
-        if "胎压" in query or "报警" in query:
+        if "胎压" in query:
             return "根据车主手册，胎压报警通常表示某个轮胎胎压异常，建议降低车速并尽快检查轮胎。"
         if "空调" in query:
             return "根据车主手册，空调温度可在 16 到 30 度之间调节。"
