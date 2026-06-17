@@ -1,7 +1,8 @@
 import unittest
-from dataclasses import FrozenInstanceError
+from dataclasses import FrozenInstanceError, asdict
 
 from car_agent.models import (
+    DialogueState,
     GatewayDecision,
     GatewayDecisionType,
     IntentType,
@@ -68,6 +69,18 @@ class DomainModelTest(unittest.TestCase):
 
         self.assertIsNot(first.args, second.args)
 
+    def test_tool_plan_asdict_serializes_args_as_plain_dict(self):
+        plan = ToolPlan(
+            intent=IntentType.VEHICLE_CONTROL,
+            tool="set_hvac_temperature",
+            args={"temperature_c": 24},
+        )
+
+        serialized = asdict(plan)
+
+        self.assertEqual(serialized["args"], {"temperature_c": 24})
+        self.assertIs(type(serialized["args"]), dict)
+
     def test_gateway_decision_supports_confirm(self):
         decision = GatewayDecision(
             decision=GatewayDecisionType.CONFIRM,
@@ -114,6 +127,23 @@ class DomainModelTest(unittest.TestCase):
 
         self.assertEqual(result.vehicle_state_delta["hvac.front.temperature_c"], 24)
 
+    def test_tool_result_asdict_serializes_state_delta_as_plain_dict(self):
+        result = ToolResult(
+            request_id="cmd_001",
+            tool="set_hvac_temperature",
+            status="success",
+            message_for_user="ok",
+            vehicle_state_delta={"hvac.front.temperature_c": 24},
+        )
+
+        serialized = asdict(result)
+
+        self.assertEqual(
+            serialized["vehicle_state_delta"],
+            {"hvac.front.temperature_c": 24},
+        )
+        self.assertIs(type(serialized["vehicle_state_delta"]), dict)
+
     def test_vehicle_state_defaults_are_safe_for_mvp(self):
         state = VehicleState()
 
@@ -129,7 +159,51 @@ class DomainModelTest(unittest.TestCase):
         self.assertEqual(state.speed_kph, 35)
 
     def test_enum_string_values_match_api_values(self):
-        self.assertEqual(IntentType.VEHICLE_CONTROL.value, "vehicle_control")
+        self.assertEqual(
+            {item.name: item.value for item in IntentType},
+            {
+                "VEHICLE_CONTROL": "vehicle_control",
+                "VEHICLE_QUERY": "vehicle_query",
+                "ONLINE_QA": "online_qa",
+                "MANUAL_QA": "manual_qa",
+                "CHAT": "chat",
+                "COMPOUND_TASK": "compound_task",
+            },
+        )
+        self.assertEqual(
+            {item.name: item.value for item in RiskLevel},
+            {
+                "LOW": "low",
+                "MEDIUM": "medium",
+                "HIGH": "high",
+                "BLOCKED": "blocked",
+            },
+        )
+        self.assertEqual(
+            {item.name: item.value for item in GatewayDecisionType},
+            {
+                "ALLOW": "allow",
+                "CONFIRM": "confirm",
+                "REJECT": "reject",
+            },
+        )
+        self.assertEqual(
+            {item.name: item.value for item in DialogueState},
+            {
+                "IDLE": "idle",
+                "WAKE_DETECTED": "wake_detected",
+                "LISTENING": "listening",
+                "UNDERSTANDING": "understanding",
+                "PLANNING": "planning",
+                "AWAITING_CONFIRM": "awaiting_confirm",
+                "EXECUTING_TOOL": "executing_tool",
+                "SPEAKING": "speaking",
+                "INTERRUPTED": "interrupted",
+                "DEGRADED": "degraded",
+                "LOCAL_BASIC_INTENT": "local_basic_intent",
+                "FAILED": "failed",
+            },
+        )
 
 
 if __name__ == "__main__":

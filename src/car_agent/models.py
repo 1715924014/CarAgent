@@ -1,9 +1,32 @@
 from __future__ import annotations
 
+import copy
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import Enum
-from types import MappingProxyType
-from typing import Any, Mapping
+from typing import Any
+
+
+class FrozenDict(Mapping):
+    """Read-only mapping that serializes cleanly through dataclasses.asdict."""
+
+    def __init__(self, data: Mapping[str, Any]) -> None:
+        self._data = dict(data)
+
+    def __getitem__(self, key: str) -> Any:
+        return self._data[key]
+
+    def __iter__(self):
+        return iter(self._data)
+
+    def __len__(self) -> int:
+        return len(self._data)
+
+    def __repr__(self) -> str:
+        return f"{type(self).__name__}({self._data!r})"
+
+    def __deepcopy__(self, memo: dict[int, Any]) -> dict[str, Any]:
+        return copy.deepcopy(self._data, memo)
 
 
 class IntentType(str, Enum):
@@ -53,7 +76,7 @@ class ToolPlan:
     user_confirmation_text: str = ""
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "args", MappingProxyType(dict(self.args)))
+        object.__setattr__(self, "args", FrozenDict(self.args))
 
 
 @dataclass(frozen=True)
@@ -76,7 +99,7 @@ class ToolResult:
         object.__setattr__(
             self,
             "vehicle_state_delta",
-            MappingProxyType(dict(self.vehicle_state_delta)),
+            FrozenDict(self.vehicle_state_delta),
         )
 
 
