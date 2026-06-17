@@ -24,7 +24,7 @@ class Orchestrator:
                 requires_local_gate=False,
             )
 
-        hvac_match = re.search(r"空调.*?(\d{2})\s*度", text)
+        hvac_match = re.search(r"空调.*?(\d{1,2})\s*度", text)
         if hvac_match:
             return ToolPlan(
                 intent=IntentType.VEHICLE_CONTROL,

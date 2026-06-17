@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from car_agent.knowledge import KnowledgeService
-from car_agent.models import DialogueState, GatewayDecisionType, IntentType, VehicleState
+from car_agent.models import DialogueState, GatewayDecisionType, IntentType, ToolPlan, VehicleState
 from car_agent.orchestrator import Orchestrator
 from car_agent.safety_gateway import SafetyGateway
 from car_agent.tool_registry import ToolRegistry
@@ -17,8 +17,19 @@ class DialogueRuntime:
         self.knowledge = KnowledgeService()
         self.orchestrator = Orchestrator()
         self._counter = 0
+        self._pending_plan: ToolPlan | None = None
 
     def handle(self, user_text: str, user_confirmed: bool = False) -> str:
+        if user_confirmed and self._pending_plan is not None:
+            plan = self._pending_plan
+            self._pending_plan = None
+            return self._execute_vehicle_plan(plan, user_confirmed=True)
+
+        # MVP confirmation behavior: a fresh unconfirmed command abandons any
+        # prior pending action so a later generic confirmation cannot execute it.
+        if not user_confirmed:
+            self._pending_plan = None
+
         self.state = DialogueState.UNDERSTANDING
         plan = self.orchestrator.plan(user_text)
 
@@ -49,12 +60,31 @@ class DialogueRuntime:
 
         decision = self.gateway.decide(plan, self.vehicle.state, user_confirmed=user_confirmed)
         if decision.decision == GatewayDecisionType.CONFIRM:
+            self._pending_plan = plan
             self.state = DialogueState.AWAITING_CONFIRM
             return decision.message_for_user
         if decision.decision == GatewayDecisionType.REJECT:
+            self._pending_plan = None
             self.state = DialogueState.FAILED
             return decision.message_for_user
 
+        return self._execute_allowed_plan(plan)
+
+    def _execute_vehicle_plan(self, plan: ToolPlan, user_confirmed: bool = False) -> str:
+        decision = self.gateway.decide(plan, self.vehicle.state, user_confirmed=user_confirmed)
+        if decision.decision == GatewayDecisionType.CONFIRM:
+            self._pending_plan = plan
+            self.state = DialogueState.AWAITING_CONFIRM
+            return decision.message_for_user
+        if decision.decision == GatewayDecisionType.REJECT:
+            self._pending_plan = None
+            self.state = DialogueState.FAILED
+            return decision.message_for_user
+
+        return self._execute_allowed_plan(plan)
+
+    def _execute_allowed_plan(self, plan: ToolPlan) -> str:
+        self._pending_plan = None
         self.state = DialogueState.EXECUTING_TOOL
         self._counter += 1
         result = self.vehicle.execute(f"cmd_{self._counter:03d}", plan)
