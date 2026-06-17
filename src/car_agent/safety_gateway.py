@@ -36,18 +36,18 @@ class SafetyGateway:
                 message_for_user="\u8fd9\u4e2a\u8f66\u8f86\u64cd\u4f5c\u5f53\u524d\u4e0d\u5f00\u653e\u8bed\u97f3\u63a7\u5236\u3002",
             )
 
-        if metadata.requires_user_confirm_when_driving and vehicle_state.speed_kph > 0 and not user_confirmed:
-            return GatewayDecision(
-                decision=GatewayDecisionType.CONFIRM,
-                reason_code="DRIVING_CONFIRMATION_REQUIRED",
-                message_for_user="\u5f53\u524d\u8f66\u8f86\u884c\u9a76\u4e2d\uff0c\u6267\u884c\u8fd9\u4e2a\u64cd\u4f5c\u9700\u8981\u4f60\u518d\u6b21\u786e\u8ba4\u3002",
-            )
-
         if not vehicle_state.driver_present:
             return GatewayDecision(
                 decision=GatewayDecisionType.REJECT,
                 reason_code="DRIVER_NOT_PRESENT",
                 message_for_user="\u672a\u68c0\u6d4b\u5230\u9a7e\u9a76\u5458\uff0c\u4e0d\u80fd\u6267\u884c\u8fd9\u4e2a\u8f66\u8f86\u64cd\u4f5c\u3002",
+            )
+
+        if metadata.requires_user_confirm_when_driving and vehicle_state.speed_kph > 0 and not user_confirmed:
+            return GatewayDecision(
+                decision=GatewayDecisionType.CONFIRM,
+                reason_code="DRIVING_CONFIRMATION_REQUIRED",
+                message_for_user="\u5f53\u524d\u8f66\u8f86\u884c\u9a76\u4e2d\uff0c\u6267\u884c\u8fd9\u4e2a\u64cd\u4f5c\u9700\u8981\u4f60\u518d\u6b21\u786e\u8ba4\u3002",
             )
 
         return GatewayDecision(

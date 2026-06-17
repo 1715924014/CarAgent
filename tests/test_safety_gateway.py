@@ -36,6 +36,76 @@ class SafetyGatewayTest(unittest.TestCase):
         self.assertEqual(decision.decision, GatewayDecisionType.CONFIRM)
         self.assertEqual(decision.reason_code, "DRIVING_CONFIRMATION_REQUIRED")
 
+    def test_rejects_driver_absent_while_driving_before_confirmation(self):
+        plan = ToolPlan(
+            intent=IntentType.VEHICLE_CONTROL,
+            tool="open_window",
+            args={"position": "passenger", "percentage": 30},
+            risk_level=RiskLevel.MEDIUM,
+            requires_local_gate=True,
+        )
+
+        decision = self.gateway.decide(plan, VehicleState(speed_kph=40, driver_present=False))
+
+        self.assertEqual(decision.decision, GatewayDecisionType.REJECT)
+        self.assertEqual(decision.reason_code, "DRIVER_NOT_PRESENT")
+
+    def test_allows_window_while_driving_after_confirmation(self):
+        plan = ToolPlan(
+            intent=IntentType.VEHICLE_CONTROL,
+            tool="open_window",
+            args={"position": "passenger", "percentage": 30},
+            risk_level=RiskLevel.MEDIUM,
+            requires_local_gate=True,
+        )
+
+        decision = self.gateway.decide(plan, VehicleState(speed_kph=40), user_confirmed=True)
+
+        self.assertEqual(decision.decision, GatewayDecisionType.ALLOW)
+        self.assertEqual(decision.reason_code, "ALLOWED")
+
+    def test_rejects_high_plan_risk(self):
+        plan = ToolPlan(
+            intent=IntentType.VEHICLE_CONTROL,
+            tool="set_hvac_temperature",
+            args={"zone": "front", "temperature_c": 24},
+            risk_level=RiskLevel.HIGH,
+            requires_local_gate=True,
+        )
+
+        decision = self.gateway.decide(plan, VehicleState())
+
+        self.assertEqual(decision.decision, GatewayDecisionType.REJECT)
+        self.assertEqual(decision.reason_code, "RISK_LEVEL_BLOCKED")
+
+    def test_rejects_blocked_plan_risk(self):
+        plan = ToolPlan(
+            intent=IntentType.VEHICLE_CONTROL,
+            tool="set_hvac_temperature",
+            args={"zone": "front", "temperature_c": 24},
+            risk_level=RiskLevel.BLOCKED,
+            requires_local_gate=True,
+        )
+
+        decision = self.gateway.decide(plan, VehicleState())
+
+        self.assertEqual(decision.decision, GatewayDecisionType.REJECT)
+        self.assertEqual(decision.reason_code, "RISK_LEVEL_BLOCKED")
+
+    def test_rejects_missing_tool(self):
+        plan = ToolPlan(
+            intent=IntentType.VEHICLE_CONTROL,
+            tool=None,
+            args={},
+            risk_level=RiskLevel.MEDIUM,
+            requires_local_gate=True,
+        )
+
+        decision = self.gateway.decide(plan, VehicleState())
+
+        self.assertEqual(decision.decision, GatewayDecisionType.REJECT)
+        self.assertEqual(decision.reason_code, "MISSING_TOOL")
+
     def test_rejects_invalid_parameter(self):
         plan = ToolPlan(
             intent=IntentType.VEHICLE_CONTROL,
