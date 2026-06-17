@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any
+from types import MappingProxyType
+from typing import Any, Mapping
 
 
 class IntentType(str, Enum):
@@ -46,10 +47,13 @@ class DialogueState(str, Enum):
 class ToolPlan:
     intent: IntentType
     tool: str | None
-    args: dict[str, Any] = field(default_factory=dict)
+    args: Mapping[str, Any] = field(default_factory=dict)
     risk_level: RiskLevel = RiskLevel.LOW
     requires_local_gate: bool = False
     user_confirmation_text: str = ""
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "args", MappingProxyType(dict(self.args)))
 
 
 @dataclass(frozen=True)
@@ -65,8 +69,15 @@ class ToolResult:
     tool: str
     status: str
     message_for_user: str
-    vehicle_state_delta: dict[str, Any] = field(default_factory=dict)
+    vehicle_state_delta: Mapping[str, Any] = field(default_factory=dict)
     reason_code: str = ""
+
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self,
+            "vehicle_state_delta",
+            MappingProxyType(dict(self.vehicle_state_delta)),
+        )
 
 
 @dataclass
