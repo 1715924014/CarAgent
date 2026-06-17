@@ -32,6 +32,15 @@ class DialogueRuntimeTest(unittest.TestCase):
         self.assertIn("需要你再次确认", first_response)
         self.assertEqual(runtime.vehicle.state.passenger_window_percent, 30)
 
+    def test_confirmation_flag_without_pending_plan_does_not_authorize_fresh_command(self):
+        runtime = DialogueRuntime(vehicle_state=VehicleState(speed_kph=40))
+
+        response = runtime.handle("打开副驾车窗一点", user_confirmed=True)
+
+        self.assertEqual(runtime.state, DialogueState.AWAITING_CONFIRM)
+        self.assertIn("需要你再次确认", response)
+        self.assertEqual(runtime.vehicle.state.passenger_window_percent, 0)
+
     def test_confirm_after_execution_does_not_repeat_stale_pending_plan(self):
         runtime = DialogueRuntime(vehicle_state=VehicleState(speed_kph=40))
 

@@ -25,10 +25,11 @@ class DialogueRuntime:
             self._pending_plan = None
             return self._execute_vehicle_plan(plan, user_confirmed=True)
 
+        user_confirmed = False
+
         # MVP confirmation behavior: a fresh unconfirmed command abandons any
         # prior pending action so a later generic confirmation cannot execute it.
-        if not user_confirmed:
-            self._pending_plan = None
+        self._pending_plan = None
 
         self.state = DialogueState.UNDERSTANDING
         plan = self.orchestrator.plan(user_text)
