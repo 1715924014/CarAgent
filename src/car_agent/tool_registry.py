@@ -69,7 +69,7 @@ class ToolRegistry:
                 requires_local_gate=True,
                 requires_user_confirm_when_driving=True,
                 args={
-                    "position": ArgRule(str, enum=("driver", "passenger", "rear_left", "rear_right", "all")),
+                    "position": ArgRule(str, enum=("passenger",)),
                     "percentage": ArgRule(int, minimum=0, maximum=100),
                 },
             ),

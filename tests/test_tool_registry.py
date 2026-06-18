@@ -56,6 +56,15 @@ class ToolRegistryTest(unittest.TestCase):
 
         self.assertEqual(str(ctx.exception), "ARG_ENUM:position")
 
+    def test_open_window_rejects_driver_position(self):
+        with self.assertRaises(ValidationError) as ctx:
+            self.registry.validate("open_window", {"position": "driver", "percentage": 30})
+
+        self.assertEqual(str(ctx.exception), "ARG_ENUM:position")
+
+    def test_open_window_accepts_passenger_position(self):
+        self.registry.validate("open_window", {"position": "passenger", "percentage": 30})
+
     def test_hvac_temperature_validates_range(self):
         with self.assertRaises(ValidationError) as ctx:
             self.registry.validate("set_hvac_temperature", {"zone": "front", "temperature_c": 5})
