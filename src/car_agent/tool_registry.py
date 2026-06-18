@@ -128,6 +128,8 @@ class ToolRegistry:
 
     def validate(self, name: str, args: dict[str, Any]) -> None:
         metadata = self.get(name)
+        for arg_name in sorted(args.keys() - metadata.args.keys()):
+            raise ValidationError(f"UNKNOWN_ARG:{arg_name}")
         for arg_name, rule in metadata.args.items():
             if rule.required and arg_name not in args:
                 raise ValidationError(f"MISSING_ARG:{arg_name}")

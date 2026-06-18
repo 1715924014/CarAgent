@@ -120,6 +120,21 @@ class SafetyGatewayTest(unittest.TestCase):
         self.assertEqual(decision.decision, GatewayDecisionType.REJECT)
         self.assertEqual(decision.reason_code, "ARG_OUT_OF_RANGE:temperature_c")
 
+    def test_rejects_unknown_parameter(self):
+        plan = ToolPlan(
+            intent=IntentType.VEHICLE_CONTROL,
+            tool="set_hvac_temperature",
+            args={"zone": "front", "temperature_c": 24, "unexpected": True},
+            risk_level=RiskLevel.MEDIUM,
+            requires_local_gate=True,
+        )
+
+        decision = self.gateway.decide(plan, VehicleState())
+
+        self.assertEqual(decision.decision, GatewayDecisionType.REJECT)
+        self.assertEqual(decision.reason_code, "UNKNOWN_ARG:unexpected")
+        self.assertIn("参数不符合车辆安全规则", decision.message_for_user)
+
     def test_rejects_unknown_tool(self):
         plan = ToolPlan(
             intent=IntentType.VEHICLE_CONTROL,

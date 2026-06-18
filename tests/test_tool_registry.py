@@ -71,8 +71,23 @@ class ToolRegistryTest(unittest.TestCase):
 
         self.assertEqual(str(ctx.exception), "ARG_OUT_OF_RANGE:temperature_c")
 
+    def test_hvac_temperature_rejects_unknown_arg(self):
+        with self.assertRaises(ValidationError) as ctx:
+            self.registry.validate(
+                "set_hvac_temperature",
+                {"zone": "front", "temperature_c": 24, "unexpected": True},
+            )
+
+        self.assertEqual(str(ctx.exception), "UNKNOWN_ARG:unexpected")
+
     def test_query_vehicle_state_accepts_empty_args(self):
         self.registry.validate("query_vehicle_state", {})
+
+    def test_query_vehicle_state_rejects_unknown_arg(self):
+        with self.assertRaises(ValidationError) as ctx:
+            self.registry.validate("query_vehicle_state", {"unexpected": True})
+
+        self.assertEqual(str(ctx.exception), "UNKNOWN_ARG:unexpected")
 
     def test_search_charging_stations_accepts_empty_args(self):
         self.registry.validate("search_charging_stations", {})
