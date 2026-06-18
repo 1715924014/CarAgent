@@ -24,6 +24,15 @@ class Orchestrator:
                 requires_local_gate=False,
             )
 
+        if "车辆状态" in text or "车况" in text:
+            return ToolPlan(
+                intent=IntentType.VEHICLE_QUERY,
+                tool="query_vehicle_state",
+                args={},
+                risk_level=RiskLevel.LOW,
+                requires_local_gate=False,
+            )
+
         hvac_match = re.search(r"空调.*?(\d{1,2})\s*度", text)
         if hvac_match:
             return ToolPlan(

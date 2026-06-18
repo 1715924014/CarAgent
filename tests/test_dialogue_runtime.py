@@ -1,4 +1,5 @@
 import unittest
+from dataclasses import asdict
 
 from car_agent.dialogue_runtime import DialogueRuntime
 from car_agent.models import DialogueState, IntentType, RiskLevel, ToolPlan, VehicleState
@@ -72,6 +73,29 @@ class DialogueRuntimeTest(unittest.TestCase):
         response = runtime.handle("胎压报警是什么意思")
 
         self.assertIn("车主手册", response)
+
+    def test_vehicle_state_query_returns_summary_without_mutating_state(self):
+        initial = VehicleState(
+            speed_kph=36,
+            gear="D",
+            cabin_temperature_c=24,
+            hvac_temperature_c=22,
+            passenger_window_percent=15,
+            media="podcast",
+            navigation_target="office",
+            tire_pressure_alert=True,
+            rear_left_tire_kpa=218,
+        )
+        runtime = DialogueRuntime(vehicle_state=initial)
+        before = asdict(runtime.vehicle.state)
+
+        response = runtime.handle("当前车辆状态怎么样")
+
+        self.assertEqual(runtime.state, DialogueState.IDLE)
+        self.assertIn("当前车速 36 km/h", response)
+        self.assertIn("挡位 D", response)
+        self.assertNotIn("我在", response)
+        self.assertEqual(asdict(runtime.vehicle.state), before)
 
     def test_weather_question_returns_weather_answer(self):
         runtime = DialogueRuntime()

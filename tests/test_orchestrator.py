@@ -1,6 +1,6 @@
 import unittest
 
-from car_agent.models import IntentType
+from car_agent.models import IntentType, RiskLevel
 from car_agent.orchestrator import Orchestrator
 
 
@@ -33,6 +33,17 @@ class OrchestratorTest(unittest.TestCase):
 
         self.assertEqual(plan.intent, IntentType.MANUAL_QA)
         self.assertEqual(plan.tool, "retrieve_vehicle_manual")
+
+    def test_routes_vehicle_state_query(self):
+        for text in ("当前车辆状态怎么样", "车辆状态", "车况"):
+            with self.subTest(text=text):
+                plan = self.orchestrator.plan(text)
+
+                self.assertEqual(plan.intent, IntentType.VEHICLE_QUERY)
+                self.assertEqual(plan.tool, "query_vehicle_state")
+                self.assertEqual(dict(plan.args), {})
+                self.assertEqual(plan.risk_level, RiskLevel.LOW)
+                self.assertFalse(plan.requires_local_gate)
 
     def test_routes_coolant_alarm_to_manual(self):
         plan = self.orchestrator.plan("冷却液报警是什么意思")
