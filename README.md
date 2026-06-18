@@ -42,7 +42,6 @@ $env:PYTHONPATH="src"; C:\Users\hbx78\.cache\codex-runtimes\codex-primary-runtim
 今天目的地天气怎么样
 胎压报警是什么意思
 放点轻音乐
-确认
 ```
 
 ## 设计文档
