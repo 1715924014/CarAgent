@@ -100,6 +100,15 @@ class ToolRegistry:
                 requires_user_confirm_when_driving=False,
                 args={"location": ArgRule(str)},
             ),
+            "search_charging_stations": ToolMetadata(
+                name="search_charging_stations",
+                category="online_qa",
+                risk_level=RiskLevel.LOW,
+                permission="online_search",
+                requires_local_gate=False,
+                requires_user_confirm_when_driving=False,
+                args={},
+            ),
             "retrieve_vehicle_manual": ToolMetadata(
                 name="retrieve_vehicle_manual",
                 category="manual_qa",

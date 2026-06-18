@@ -92,6 +92,53 @@ class VehicleSimulatorTest(unittest.TestCase):
         )
         self.assertEqual(simulator.state.media, "lo-fi driving playlist")
 
+    def test_query_vehicle_state_reports_state_without_mutating(self):
+        state = VehicleState(
+            speed_kph=42,
+            gear="D",
+            network_available=False,
+            cabin_temperature_c=24,
+            hvac_temperature_c=22,
+            passenger_window_percent=15,
+            media="news",
+            navigation_target="office",
+            tire_pressure_alert=True,
+            rear_left_tire_kpa=205,
+        )
+        simulator = VehicleSimulator(state)
+        plan = ToolPlan(
+            intent=IntentType.VEHICLE_QUERY,
+            tool="query_vehicle_state",
+            args={},
+            risk_level=RiskLevel.LOW,
+            requires_local_gate=False,
+        )
+
+        result = simulator.execute("cmd_005", plan)
+
+        self.assertEqual(result.request_id, "cmd_005")
+        self.assertEqual(result.tool, "query_vehicle_state")
+        self.assertEqual(result.status, "success")
+        self.assertEqual(
+            dict(result.vehicle_state_delta),
+            {
+                "speed_kph": 42,
+                "gear": "D",
+                "driver_present": True,
+                "network_available": False,
+                "cabin_temperature_c": 24,
+                "hvac_temperature_c": 22,
+                "hvac_fan_speed": 2,
+                "passenger_window_percent": 15,
+                "media": "news",
+                "navigation_target": "office",
+                "tire_pressure_alert": True,
+                "rear_left_tire_kpa": 205,
+            },
+        )
+        self.assertIn("当前车速 42 km/h", result.message_for_user)
+        self.assertEqual(simulator.state, state)
+
     def test_unknown_execution_returns_failure(self):
         simulator = VehicleSimulator(VehicleState())
         plan = ToolPlan(
@@ -102,7 +149,7 @@ class VehicleSimulatorTest(unittest.TestCase):
             requires_local_gate=True,
         )
 
-        result = simulator.execute("cmd_005", plan)
+        result = simulator.execute("cmd_006", plan)
 
         self.assertEqual(result.status, "failed")
         self.assertEqual(result.reason_code, "UNKNOWN_EXECUTOR")

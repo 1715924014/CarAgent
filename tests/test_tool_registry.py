@@ -65,6 +65,9 @@ class ToolRegistryTest(unittest.TestCase):
     def test_query_vehicle_state_accepts_empty_args(self):
         self.registry.validate("query_vehicle_state", {})
 
+    def test_search_charging_stations_accepts_empty_args(self):
+        self.registry.validate("search_charging_stations", {})
+
 
 if __name__ == "__main__":
     unittest.main()

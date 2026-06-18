@@ -50,8 +50,15 @@ class OrchestratorTest(unittest.TestCase):
 
         self.assertNotEqual(plan.tool, "open_window")
 
-    def test_parses_charging_station_search(self):
+    def test_parses_charging_station_navigation(self):
         plan = self.orchestrator.plan("导航到最近的充电站")
+
+        self.assertEqual(plan.intent, IntentType.VEHICLE_CONTROL)
+        self.assertEqual(plan.tool, "navigate_to")
+        self.assertEqual(plan.args["target"], "最近的充电站")
+
+    def test_parses_plain_charging_station_search(self):
+        plan = self.orchestrator.plan("附近有充电站吗")
 
         self.assertEqual(plan.intent, IntentType.ONLINE_QA)
         self.assertEqual(plan.tool, "search_charging_stations")

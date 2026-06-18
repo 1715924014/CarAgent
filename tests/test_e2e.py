@@ -39,6 +39,15 @@ class EndToEndTest(unittest.TestCase):
         self.assertIn("passenger 车窗已打开到 30%", second_response)
         self.assertEqual(runtime.vehicle.state.passenger_window_percent, 30)
 
+    def test_navigation_to_nearest_charging_station_executes_vehicle_navigation(self):
+        runtime = DialogueRuntime(vehicle_state=VehicleState(speed_kph=0))
+
+        response = runtime.handle("导航到最近的充电站")
+
+        self.assertEqual(runtime.state, DialogueState.IDLE)
+        self.assertIn("最近的充电站", response)
+        self.assertEqual(runtime.vehicle.state.navigation_target, "最近的充电站")
+
 
 if __name__ == "__main__":
     unittest.main()

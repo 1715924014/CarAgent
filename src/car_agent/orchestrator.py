@@ -59,6 +59,16 @@ class Orchestrator:
                 user_confirmation_text="我来打开副驾车窗一点。",
             )
 
+        if "充电站" in text and any(token in text for token in ("导航", "带我去", "去", "到")):
+            return ToolPlan(
+                intent=IntentType.VEHICLE_CONTROL,
+                tool="navigate_to",
+                args={"target": "最近的充电站"},
+                risk_level=RiskLevel.MEDIUM,
+                requires_local_gate=True,
+                user_confirmation_text="我来导航到最近的充电站。",
+            )
+
         if "充电站" in text:
             return ToolPlan(
                 intent=IntentType.ONLINE_QA,

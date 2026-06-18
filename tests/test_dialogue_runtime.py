@@ -1,7 +1,8 @@
 import unittest
 
 from car_agent.dialogue_runtime import DialogueRuntime
-from car_agent.models import DialogueState, VehicleState
+from car_agent.models import DialogueState, IntentType, RiskLevel, ToolPlan, VehicleState
+from car_agent.orchestrator import Orchestrator
 
 
 class DialogueRuntimeTest(unittest.TestCase):
@@ -78,6 +79,68 @@ class DialogueRuntimeTest(unittest.TestCase):
         response = runtime.handle("今天目的地天气怎么样")
 
         self.assertIn("目的地", response)
+
+    def test_weather_question_degrades_when_network_is_offline(self):
+        runtime = DialogueRuntime(vehicle_state=VehicleState(network_available=False))
+
+        response = runtime.handle("今天目的地天气怎么样")
+
+        self.assertEqual(runtime.state, DialogueState.DEGRADED)
+        self.assertIn("网络不可用", response)
+        self.assertNotIn("多云", response)
+
+    def test_charging_station_search_degrades_when_network_is_offline(self):
+        runtime = DialogueRuntime(vehicle_state=VehicleState(network_available=False))
+
+        response = runtime.handle("附近有充电站吗")
+
+        self.assertEqual(runtime.state, DialogueState.DEGRADED)
+        self.assertIn("网络不可用", response)
+        self.assertNotIn("可用快充站", response)
+
+    def test_navigate_to_nearest_charging_station_updates_vehicle_state(self):
+        runtime = DialogueRuntime(vehicle_state=VehicleState(speed_kph=0))
+
+        response = runtime.handle("导航到最近的充电站")
+
+        self.assertEqual(runtime.state, DialogueState.IDLE)
+        self.assertIn("最近的充电站", response)
+        self.assertEqual(runtime.vehicle.state.navigation_target, "最近的充电站")
+
+    def test_orchestrator_routes_navigation_charging_station_to_navigation_tool(self):
+        plan = Orchestrator().plan("导航到最近的充电站")
+
+        self.assertEqual(plan.intent, IntentType.VEHICLE_CONTROL)
+        self.assertEqual(plan.tool, "navigate_to")
+        self.assertEqual(dict(plan.args), {"target": "最近的充电站"})
+        self.assertTrue(plan.requires_local_gate)
+
+    def test_orchestrator_keeps_plain_charging_station_question_as_online_search(self):
+        plan = Orchestrator().plan("附近有充电站吗")
+
+        self.assertEqual(plan.intent, IntentType.ONLINE_QA)
+        self.assertEqual(plan.tool, "search_charging_stations")
+        self.assertEqual(dict(plan.args), {})
+        self.assertFalse(plan.requires_local_gate)
+
+    def test_online_plan_validation_failure_returns_safe_parameter_error(self):
+        class BadOnlineOrchestrator:
+            def plan(self, user_text):
+                return ToolPlan(
+                    intent=IntentType.ONLINE_QA,
+                    tool="search_weather",
+                    args={},
+                    risk_level=RiskLevel.LOW,
+                    requires_local_gate=False,
+                )
+
+        runtime = DialogueRuntime()
+        runtime.orchestrator = BadOnlineOrchestrator()
+
+        response = runtime.handle("天气")
+
+        self.assertEqual(runtime.state, DialogueState.FAILED)
+        self.assertIn("参数不符合车辆安全规则", response)
 
     def test_weather_and_manual_do_not_mutate_vehicle_state(self):
         initial = VehicleState(
