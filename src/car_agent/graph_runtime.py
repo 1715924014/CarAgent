@@ -1,0 +1,321 @@
+from __future__ import annotations
+
+import pickle
+from dataclasses import dataclass
+from typing import Iterable
+
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.graph import END, StateGraph
+
+from car_agent.graph_state import CarAgentGraphState
+from car_agent.knowledge import KnowledgeService
+from car_agent.models import DialogueState, GatewayDecisionType, IntentType, ToolPlan, VehicleState
+from car_agent.planner import Planner, build_planner_from_env
+from car_agent.safety_gateway import SafetyGateway
+from car_agent.tool_registry import ToolRegistry, ValidationError
+from car_agent.vehicle_simulator import VehicleSimulator
+
+
+PARAMETER_ERROR = "\u8fd9\u4e2a\u64cd\u4f5c\u7684\u53c2\u6570\u4e0d\u7b26\u5408\u8f66\u8f86\u5b89\u5168\u89c4\u5219\u3002"
+CHAT_RESPONSE = "\u6211\u5728\uff0c\u8fd9\u4e2a\u95ee\u9898\u6211\u53ef\u4ee5\u966a\u4f60\u804a\u3002"
+OFFLINE_RESPONSE = "\u5f53\u524d\u7f51\u7edc\u4e0d\u53ef\u7528\uff0c\u6682\u65f6\u65e0\u6cd5\u83b7\u53d6\u5728\u7ebf\u7ed3\u679c\u3002"
+
+
+@dataclass(frozen=True)
+class GraphRunResult:
+    message: str
+    dialogue_state: DialogueState
+    pending_confirmation: bool
+    vehicle_state: VehicleState
+    events: tuple[str, ...]
+
+
+class CheckpointFactory:
+    def create(self) -> InMemorySaver:
+        return InMemorySaver(serde=PickleSerializer())
+
+
+class PickleSerializer:
+    def dumps_typed(self, obj) -> tuple[str, bytes]:
+        return "pickle", pickle.dumps(obj)
+
+    def loads_typed(self, data: tuple[str, bytes]):
+        return pickle.loads(data[1])
+
+
+class CarAgentGraphRuntime:
+    def __init__(
+        self,
+        vehicle_state: VehicleState | None = None,
+        planner: Planner | None = None,
+        registry: ToolRegistry | None = None,
+        checkpointer_factory: CheckpointFactory | None = None,
+    ):
+        self.state = DialogueState.IDLE
+        self.registry = registry or ToolRegistry.default()
+        self.gateway = SafetyGateway(self.registry)
+        self.vehicle = VehicleSimulator(vehicle_state or VehicleState())
+        self.knowledge = KnowledgeService()
+        self.planner = planner or build_planner_from_env()
+        self._counter = 0
+        self._graph_turn = 0
+        self._pending_plan: ToolPlan | None = None
+        self._checkpointer = (checkpointer_factory or CheckpointFactory()).create()
+        self._graph = self._build_graph()
+
+    def invoke(self, user_text: str, user_confirmed: bool = False) -> GraphRunResult:
+        initial_state: CarAgentGraphState = {
+            "user_text": user_text,
+            "user_confirmed": user_confirmed,
+            "vehicle_state": self.vehicle.state,
+            "pending_plan": self._pending_plan,
+            "events": [],
+            "dialogue_state": self.state,
+            "pending_confirmation": False,
+        }
+        self._graph_turn += 1
+        result = self._graph.invoke(
+            initial_state,
+            config={"configurable": {"thread_id": f"car-agent-runtime-{id(self)}-{self._graph_turn}"}},
+        )
+        self.state = result["dialogue_state"]
+        self._pending_plan = result.get("pending_plan")
+        return GraphRunResult(
+            message=result.get("message", ""),
+            dialogue_state=self.state,
+            pending_confirmation=bool(result.get("pending_confirmation", False)),
+            vehicle_state=self.vehicle.state,
+            events=tuple(result.get("events", [])),
+        )
+
+    def stream(self, user_text: str, user_confirmed: bool = False) -> Iterable[tuple[str, str]]:
+        result = self.invoke(user_text, user_confirmed=user_confirmed)
+        for event in result.events:
+            if event == "final":
+                yield event, result.message
+            else:
+                yield event, event
+
+    def _build_graph(self):
+        graph = StateGraph(CarAgentGraphState)
+        graph.add_node("normalize_input", self._normalize_input)
+        graph.add_node("plan_intent", self._plan_intent)
+        graph.add_node("validate_plan", self._validate_plan)
+        graph.add_node("route_by_intent", self._route_by_intent)
+        graph.add_node("check_online_availability", self._check_online_availability)
+        graph.add_node("safety_gate", self._safety_gate)
+        graph.add_node("await_confirmation", self._await_confirmation)
+        graph.add_node("execute_vehicle_tool", self._execute_vehicle_tool)
+        graph.add_node("answer_information", self._answer_information)
+        graph.add_node("finalize_response", self._finalize_response)
+
+        graph.set_entry_point("normalize_input")
+        graph.add_edge("normalize_input", "plan_intent")
+        graph.add_edge("plan_intent", "validate_plan")
+        graph.add_edge("validate_plan", "route_by_intent")
+        graph.add_conditional_edges(
+            "route_by_intent",
+            self._route_after_intent,
+            {
+                "finalize_response": "finalize_response",
+                "check_online_availability": "check_online_availability",
+                "safety_gate": "safety_gate",
+            },
+        )
+        graph.add_conditional_edges(
+            "check_online_availability",
+            self._route_after_online_check,
+            {
+                "answer_information": "answer_information",
+                "finalize_response": "finalize_response",
+            },
+        )
+        graph.add_conditional_edges(
+            "safety_gate",
+            self._route_after_safety,
+            {
+                "await_confirmation": "await_confirmation",
+                "execute_vehicle_tool": "execute_vehicle_tool",
+                "finalize_response": "finalize_response",
+            },
+        )
+        graph.add_edge("await_confirmation", "finalize_response")
+        graph.add_edge("execute_vehicle_tool", "finalize_response")
+        graph.add_edge("answer_information", "finalize_response")
+        graph.add_edge("finalize_response", END)
+        return graph.compile(checkpointer=self._checkpointer)
+
+    def _normalize_input(self, state: CarAgentGraphState) -> CarAgentGraphState:
+        return {
+            "normalized_text": state.get("user_text", "").strip(),
+            "dialogue_state": DialogueState.UNDERSTANDING,
+            "events": self._append_event(state, "understanding"),
+        }
+
+    def _plan_intent(self, state: CarAgentGraphState) -> CarAgentGraphState:
+        pending_plan = state.get("pending_plan")
+        if state.get("user_confirmed") and pending_plan is not None:
+            plan = pending_plan
+        else:
+            pending_plan = None
+            try:
+                plan = self.planner.plan(state.get("normalized_text", ""))
+            except Exception:
+                plan = None
+        return {
+            "plan": plan,
+            "pending_plan": pending_plan,
+            "dialogue_state": DialogueState.PLANNING,
+            "events": self._append_event(state, "planning"),
+        }
+
+    def _validate_plan(self, state: CarAgentGraphState) -> CarAgentGraphState:
+        plan = state.get("plan")
+        if plan is None:
+            return {
+                "route": "final",
+                "message": PARAMETER_ERROR,
+                "dialogue_state": DialogueState.FAILED,
+                "pending_plan": None,
+            }
+        if plan.intent == IntentType.CHAT:
+            return {
+                "route": "final",
+                "message": CHAT_RESPONSE,
+                "dialogue_state": DialogueState.IDLE,
+                "pending_plan": None,
+            }
+        if plan.intent in (IntentType.ONLINE_QA, IntentType.MANUAL_QA):
+            if plan.tool is None:
+                return {
+                    "route": "final",
+                    "message": PARAMETER_ERROR,
+                    "dialogue_state": DialogueState.FAILED,
+                    "pending_plan": None,
+                }
+            try:
+                self.registry.validate(plan.tool, dict(plan.args))
+            except ValidationError:
+                return {
+                    "route": "final",
+                    "message": PARAMETER_ERROR,
+                    "dialogue_state": DialogueState.FAILED,
+                    "pending_plan": None,
+                }
+        return {}
+
+    def _route_by_intent(self, state: CarAgentGraphState) -> CarAgentGraphState:
+        if state.get("route") == "final":
+            return {}
+        plan = state["plan"]
+        if plan.intent in (IntentType.ONLINE_QA, IntentType.MANUAL_QA):
+            return {"route": "information"}
+        return {"route": "vehicle"}
+
+    def _check_online_availability(self, state: CarAgentGraphState) -> CarAgentGraphState:
+        plan = state["plan"]
+        if plan.intent == IntentType.ONLINE_QA and not self.vehicle.state.network_available:
+            return {
+                "route": "final",
+                "message": OFFLINE_RESPONSE,
+                "dialogue_state": DialogueState.DEGRADED,
+                "pending_plan": None,
+            }
+        return {"route": "information"}
+
+    def _answer_information(self, state: CarAgentGraphState) -> CarAgentGraphState:
+        plan = state["plan"]
+        if plan.tool == "search_weather":
+            message = self.knowledge.search_weather(str(plan.args["location"]))
+        elif plan.tool == "search_charging_stations":
+            message = self.knowledge.search_charging_stations()
+        elif plan.tool == "retrieve_vehicle_manual":
+            message = self.knowledge.retrieve_vehicle_manual(str(plan.args["query"]))
+        else:
+            message = PARAMETER_ERROR
+        return {
+            "message": message,
+            "dialogue_state": DialogueState.IDLE if message != PARAMETER_ERROR else DialogueState.FAILED,
+            "pending_plan": None,
+            "events": self._append_event(state, "tool"),
+        }
+
+    def _safety_gate(self, state: CarAgentGraphState) -> CarAgentGraphState:
+        plan = state["plan"]
+        decision = self.gateway.decide(
+            plan,
+            self.vehicle.state,
+            user_confirmed=bool(state.get("user_confirmed") and state.get("pending_plan") is not None),
+        )
+        updates: CarAgentGraphState = {
+            "gateway_decision": decision,
+            "events": self._append_event(state, "safety"),
+        }
+        if decision.decision == GatewayDecisionType.CONFIRM:
+            updates.update(
+                {
+                    "route": "confirm",
+                    "message": decision.message_for_user,
+                    "dialogue_state": DialogueState.AWAITING_CONFIRM,
+                }
+            )
+        elif decision.decision == GatewayDecisionType.REJECT:
+            updates.update(
+                {
+                    "route": "final",
+                    "message": decision.message_for_user,
+                    "dialogue_state": DialogueState.FAILED,
+                    "pending_plan": None,
+                }
+            )
+        else:
+            updates["route"] = "execute"
+        return updates
+
+    def _await_confirmation(self, state: CarAgentGraphState) -> CarAgentGraphState:
+        return {
+            "pending_plan": state["plan"],
+            "pending_confirmation": True,
+            "dialogue_state": DialogueState.AWAITING_CONFIRM,
+        }
+
+    def _execute_vehicle_tool(self, state: CarAgentGraphState) -> CarAgentGraphState:
+        self._counter += 1
+        result = self.vehicle.execute(f"cmd_{self._counter:03d}", state["plan"])
+        return {
+            "message": result.message_for_user,
+            "dialogue_state": DialogueState.IDLE if result.status == "success" else DialogueState.FAILED,
+            "pending_plan": None,
+            "pending_confirmation": False,
+            "events": self._append_event(state, "tool"),
+        }
+
+    def _finalize_response(self, state: CarAgentGraphState) -> CarAgentGraphState:
+        return {
+            "events": self._append_event(state, "final"),
+            "pending_confirmation": bool(state.get("pending_plan") is not None),
+        }
+
+    def _route_after_intent(self, state: CarAgentGraphState) -> str:
+        route = state.get("route")
+        if route == "final":
+            return "finalize_response"
+        if route == "information":
+            return "check_online_availability"
+        return "safety_gate"
+
+    def _route_after_online_check(self, state: CarAgentGraphState) -> str:
+        if state.get("route") == "final":
+            return "finalize_response"
+        return "answer_information"
+
+    def _route_after_safety(self, state: CarAgentGraphState) -> str:
+        route = state.get("route")
+        if route == "confirm":
+            return "await_confirmation"
+        if route == "execute":
+            return "execute_vehicle_tool"
+        return "finalize_response"
+
+    def _append_event(self, state: CarAgentGraphState, event: str) -> list[str]:
+        return [*state.get("events", []), event]

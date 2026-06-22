@@ -34,6 +34,55 @@ PowerShell:
 $env:PYTHONPATH="src"; C:\Users\hbx78\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe -m car_agent.cli
 ```
 
+## 安装依赖
+
+PowerShell:
+
+```powershell
+C:\Users\hbx78\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe -m pip install -r requirements.txt
+C:\Users\hbx78\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe -m pip install -e .
+```
+
+## 运行 HTTP API
+
+PowerShell:
+
+```powershell
+$env:PYTHONPATH="src"; C:\Users\hbx78\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe -m uvicorn car_agent.api:app --host 127.0.0.1 --port 8000
+```
+
+同步接口：
+
+```text
+POST http://127.0.0.1:8000/chat
+```
+
+流式接口：
+
+```text
+POST http://127.0.0.1:8000/chat/stream
+Accept: text/event-stream
+```
+
+## Agent 模式
+
+默认使用本地规则模式，不需要 API key：
+
+```powershell
+$env:CAR_AGENT_AGENT_MODE="rules"
+```
+
+可选模式：
+
+```powershell
+$env:CAR_AGENT_AGENT_MODE="hybrid"
+$env:OPENAI_API_KEY="<your-key>"
+$env:OPENAI_BASE_URL="<optional-openai-compatible-endpoint>"
+$env:OPENAI_MODEL="gpt-4.1-mini"
+```
+
+没有 `OPENAI_API_KEY` 时，测试和默认运行不会访问真实模型。
+
 示例输入：
 
 ```text
