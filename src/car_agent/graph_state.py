@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import TypedDict
 
+from car_agent.interaction import InteractionDecision, PendingSuggestion, UserNeed
 from car_agent.models import DialogueState, GatewayDecision, ToolPlan, VehicleState
 
 
@@ -18,3 +19,7 @@ class CarAgentGraphState(TypedDict, total=False):
     events: list[str]
     route: str
     pending_confirmation: bool
+    user_need: UserNeed | None
+    interaction_decision: InteractionDecision | None
+    pending_suggestion: PendingSuggestion | None
+    skip_planner: bool

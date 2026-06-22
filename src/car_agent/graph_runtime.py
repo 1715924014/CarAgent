@@ -8,8 +8,16 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, StateGraph
 
 from car_agent.graph_state import CarAgentGraphState
+from car_agent.interaction import (
+    InteractionDecision,
+    NeedAnalyzer,
+    PendingSuggestion,
+    ResponseStrategyType,
+    RuleBasedActionPlanner,
+    accepts_pending_suggestion,
+)
 from car_agent.knowledge import KnowledgeService
-from car_agent.models import DialogueState, GatewayDecisionType, IntentType, ToolPlan, VehicleState
+from car_agent.models import DialogueState, GatewayDecisionType, IntentType, RiskLevel, ToolPlan, VehicleState
 from car_agent.planner import Planner, build_planner_from_env
 from car_agent.safety_gateway import SafetyGateway
 from car_agent.tool_registry import ToolRegistry, ValidationError
@@ -30,6 +38,9 @@ class GraphRunResult:
     events: tuple[str, ...]
     planner_source: str
     planner_error: str
+    need_category: str
+    response_strategy: str
+    pending_suggestion: bool
 
 
 class CheckpointFactory:
@@ -59,9 +70,12 @@ class CarAgentGraphRuntime:
         self.vehicle = VehicleSimulator(vehicle_state or VehicleState())
         self.knowledge = KnowledgeService()
         self.planner = planner or build_planner_from_env()
+        self.need_analyzer = NeedAnalyzer()
+        self.action_planner = RuleBasedActionPlanner()
         self._counter = 0
         self._graph_turn = 0
         self._pending_plan: ToolPlan | None = None
+        self._pending_suggestion: PendingSuggestion | None = None
         self._checkpointer = (checkpointer_factory or CheckpointFactory()).create()
         self._graph = self._build_graph()
 
@@ -74,6 +88,7 @@ class CarAgentGraphRuntime:
             "events": [],
             "dialogue_state": self.state,
             "pending_confirmation": False,
+            "pending_suggestion": self._pending_suggestion,
         }
         self._graph_turn += 1
         result = self._graph.invoke(
@@ -90,6 +105,9 @@ class CarAgentGraphRuntime:
             events=tuple(result.get("events", [])),
             planner_source=getattr(self.planner, "last_source", ""),
             planner_error=getattr(self.planner, "last_error", ""),
+            need_category=getattr(result.get("user_need"), "category", ""),
+            response_strategy=getattr(result.get("interaction_decision"), "strategy", ""),
+            pending_suggestion=self._pending_suggestion is not None,
         )
 
     def stream(self, user_text: str, user_confirmed: bool = False) -> Iterable[tuple[str, str]]:
@@ -103,6 +121,9 @@ class CarAgentGraphRuntime:
     def _build_graph(self):
         graph = StateGraph(CarAgentGraphState)
         graph.add_node("normalize_input", self._normalize_input)
+        graph.add_node("analyze_need", self._analyze_need)
+        graph.add_node("choose_strategy", self._choose_strategy)
+        graph.add_node("generate_response_or_plan", self._generate_response_or_plan)
         graph.add_node("plan_intent", self._plan_intent)
         graph.add_node("validate_plan", self._validate_plan)
         graph.add_node("route_by_intent", self._route_by_intent)
@@ -114,7 +135,10 @@ class CarAgentGraphRuntime:
         graph.add_node("finalize_response", self._finalize_response)
 
         graph.set_entry_point("normalize_input")
-        graph.add_edge("normalize_input", "plan_intent")
+        graph.add_edge("normalize_input", "analyze_need")
+        graph.add_edge("analyze_need", "choose_strategy")
+        graph.add_edge("choose_strategy", "generate_response_or_plan")
+        graph.add_edge("generate_response_or_plan", "plan_intent")
         graph.add_edge("plan_intent", "validate_plan")
         graph.add_edge("validate_plan", "route_by_intent")
         graph.add_conditional_edges(
@@ -156,9 +180,81 @@ class CarAgentGraphRuntime:
             "events": self._append_event(state, "understanding"),
         }
 
+    def _analyze_need(self, state: CarAgentGraphState) -> CarAgentGraphState:
+        text = state.get("normalized_text", "")
+        if (
+            self._pending_suggestion is not None
+            and not (state.get("user_confirmed") and state.get("pending_plan") is not None)
+            and accepts_pending_suggestion(text)
+        ):
+            return {
+                "user_need": None,
+                "interaction_decision": InteractionDecision(
+                    strategy=ResponseStrategyType.EXECUTE_TOOL,
+                    tool_plan=ToolPlan(
+                        intent=IntentType.VEHICLE_CONTROL,
+                        tool=self._pending_suggestion.tool,
+                        args=self._pending_suggestion.args,
+                        risk_level=RiskLevel.MEDIUM,
+                        requires_local_gate=True,
+                    ),
+                ),
+            }
+        return {"user_need": self.need_analyzer.analyze(text)}
+
+    def _choose_strategy(self, state: CarAgentGraphState) -> CarAgentGraphState:
+        if state.get("interaction_decision") is not None:
+            return {}
+        need = state.get("user_need")
+        if need is None:
+            return {}
+        decision = self.action_planner.decide(need, self.vehicle.state, self._pending_suggestion)
+        return {"interaction_decision": decision}
+
+    def _generate_response_or_plan(self, state: CarAgentGraphState) -> CarAgentGraphState:
+        decision = state.get("interaction_decision")
+        if decision is None:
+            return {}
+        if decision.strategy == ResponseStrategyType.EXECUTE_TOOL:
+            if decision.tool_plan is not None:
+                self._pending_suggestion = None
+                return {"plan": decision.tool_plan, "skip_planner": True}
+            self._pending_suggestion = None
+            return {}
+        if decision.strategy == ResponseStrategyType.ASK_CLARIFICATION:
+            self._pending_suggestion = None
+            return {
+                "route": "final",
+                "message": decision.message,
+                "dialogue_state": DialogueState.IDLE,
+                "pending_suggestion": None,
+            }
+        if decision.info_tool:
+            self._pending_suggestion = decision.pending_suggestion
+            intent = IntentType.MANUAL_QA if decision.info_tool == "recommend_comfort_action" else IntentType.ONLINE_QA
+            return {
+                "plan": ToolPlan(
+                    intent=intent,
+                    tool=decision.info_tool,
+                    args=decision.info_args,
+                    risk_level=RiskLevel.LOW,
+                    requires_local_gate=False,
+                ),
+                "skip_planner": True,
+                "pending_suggestion": decision.pending_suggestion,
+            }
+        return {}
+
     def _plan_intent(self, state: CarAgentGraphState) -> CarAgentGraphState:
+        if state.get("route") == "final":
+            return {
+                "dialogue_state": state.get("dialogue_state", DialogueState.IDLE),
+                "events": self._append_event(state, "planning"),
+            }
         pending_plan = state.get("pending_plan")
-        if state.get("user_confirmed") and pending_plan is not None:
+        if state.get("skip_planner") and state.get("plan") is not None:
+            plan = state["plan"]
+        elif state.get("user_confirmed") and pending_plan is not None:
             plan = pending_plan
         else:
             pending_plan = None
@@ -174,6 +270,8 @@ class CarAgentGraphRuntime:
         }
 
     def _validate_plan(self, state: CarAgentGraphState) -> CarAgentGraphState:
+        if state.get("route") == "final":
+            return {}
         plan = state.get("plan")
         if plan is None:
             return {
@@ -235,6 +333,12 @@ class CarAgentGraphRuntime:
             message = self.knowledge.search_charging_stations()
         elif plan.tool == "retrieve_vehicle_manual":
             message = self.knowledge.retrieve_vehicle_manual(str(plan.args["query"]))
+        elif plan.tool == "plan_trip":
+            message = self.knowledge.plan_trip(str(plan.args["destination"]))
+        elif plan.tool == "recommend_destination":
+            message = self.knowledge.recommend_destination(str(plan.args.get("preference", "")))
+        elif plan.tool == "recommend_comfort_action":
+            message = self.knowledge.recommend_comfort_action(str(plan.args["symptom"]))
         else:
             message = PARAMETER_ERROR
         return {

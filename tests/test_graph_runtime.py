@@ -78,6 +78,49 @@ class CarAgentGraphRuntimeTest(unittest.TestCase):
         self.assertIn("\u53c2\u6570\u4e0d\u7b26\u5408", result.message)
         self.assertFalse(result.pending_confirmation)
 
+    def test_trip_planning_answers_without_navigation_mutation(self):
+        runtime = CarAgentGraphRuntime()
+
+        result = runtime.invoke("我想要去大理游玩，帮我规划一下路线")
+
+        self.assertEqual(result.dialogue_state, DialogueState.IDLE)
+        self.assertIn("大理", result.message)
+        self.assertIn("导航", result.message)
+        self.assertEqual(runtime.vehicle.state.navigation_target, "")
+        self.assertEqual(result.need_category, "trip_planning")
+        self.assertEqual(result.response_strategy, "suggest_then_offer_action")
+        self.assertTrue(result.pending_suggestion)
+
+    def test_trip_planning_follow_up_starts_navigation(self):
+        runtime = CarAgentGraphRuntime()
+        runtime.invoke("我想要去大理游玩，帮我规划一下路线")
+
+        result = runtime.invoke("开始导航")
+
+        self.assertEqual(result.dialogue_state, DialogueState.IDLE)
+        self.assertEqual(runtime.vehicle.state.navigation_target, "大理")
+        self.assertEqual(result.response_strategy, "execute_tool")
+
+    def test_unrelated_command_clears_pending_suggestion(self):
+        runtime = CarAgentGraphRuntime()
+        runtime.invoke("我想要去大理游玩，帮我规划一下路线")
+
+        result = runtime.invoke("把空调调到 24 度")
+
+        self.assertEqual(runtime.vehicle.state.hvac_temperature_c, 24)
+        self.assertEqual(runtime.vehicle.state.navigation_target, "")
+        self.assertFalse(result.pending_suggestion)
+
+    def test_stuffy_comfort_request_suggests_without_opening_window(self):
+        runtime = CarAgentGraphRuntime()
+
+        result = runtime.invoke("车里有点闷")
+
+        self.assertIn("通风", result.message)
+        self.assertEqual(runtime.vehicle.state.passenger_window_percent, 0)
+        self.assertEqual(result.need_category, "comfort")
+        self.assertEqual(result.response_strategy, "suggest_then_offer_action")
+
 
 if __name__ == "__main__":
     unittest.main()
