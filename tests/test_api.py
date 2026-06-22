@@ -90,6 +90,16 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(body["model"], "deepseek-chat")
         self.assertNotIn("secret-key", str(body))
 
+    def test_chat_exposes_interaction_diagnostics(self):
+        response = self.client.post("/chat", json={"text": "我想要去大理游玩，帮我规划一下路线"})
+
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertEqual(body["need_category"], "trip_planning")
+        self.assertEqual(body["response_strategy"], "suggest_then_offer_action")
+        self.assertTrue(body["pending_suggestion"])
+        self.assertEqual(body["vehicle_state"]["navigation_target"], "")
+
 
 if __name__ == "__main__":
     unittest.main()

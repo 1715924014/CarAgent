@@ -217,7 +217,9 @@ const CarAgentDashboard = (() => {
     state.vehicleState = { ...defaultVehicleState, ...response.vehicle_state };
     state.lastResponse = response;
     el.sessionBadge.textContent = `session: ${state.sessionId.slice(0, 8)}`;
-    el.dialogueBadge.textContent = `state: ${response.dialogue_state} / planner: ${response.planner_source || "unknown"}`;
+    el.dialogueBadge.textContent =
+      `state: ${response.dialogue_state} / need: ${response.need_category || "unknown"} / ` +
+      `strategy: ${response.response_strategy || "unknown"} / planner: ${response.planner_source || "unknown"}`;
     el.confirmButton.disabled = !state.pendingConfirmation;
     el.confirmButton.classList.toggle("ready", state.pendingConfirmation);
     el.speedInput.value = state.vehicleState.speed_kph;

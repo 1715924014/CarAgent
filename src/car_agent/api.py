@@ -56,6 +56,9 @@ class ChatResponse(BaseModel):
     vehicle_state: dict
     planner_source: str = ""
     planner_error: str = ""
+    need_category: str = ""
+    response_strategy: str = ""
+    pending_suggestion: bool = False
 
 
 class RuntimeConfigResponse(BaseModel):
@@ -94,6 +97,9 @@ def chat(request: ChatRequest) -> ChatResponse:
         vehicle_state=asdict(result.vehicle_state),
         planner_source=result.planner_source,
         planner_error=result.planner_error,
+        need_category=result.need_category,
+        response_strategy=result.response_strategy,
+        pending_suggestion=result.pending_suggestion,
     )
 
 
