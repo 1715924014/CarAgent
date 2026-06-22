@@ -104,6 +104,22 @@ class PlannerTest(unittest.TestCase):
         self.assertEqual(plan.args["temperature_c"], 24)
         self.assertEqual(planner.last_source, "llm")
 
+    def test_openai_prompt_mentions_planning_must_not_navigate(self):
+        config = PlannerConfig(mode="llm", api_key="test-key", base_url="https://api.deepseek.com", model="deepseek-v4-flash")
+        planner = OpenAICompatiblePlanner(config)
+        planner.available = True
+        client = RecordingChatClient(
+            '{"intent":"online_qa","tool":"plan_trip","args":{"destination":"大理"},'
+            '"risk_level":"low","requires_local_gate":false,"user_confirmation_text":""}'
+        )
+        planner._client = client
+
+        plan = planner.plan("我想要去大理游玩，帮我规划一下路线")
+
+        self.assertEqual(plan.tool, "plan_trip")
+        self.assertIn("planning", client.prompt.lower())
+        self.assertIn("do not use navigate_to", client.prompt.lower())
+
 
 class FakePlanner:
     def __init__(self, plan):
@@ -128,6 +144,16 @@ class FakeChatClient:
         self._content = content
 
     def invoke(self, prompt):
+        return type("FakeResponse", (), {"content": self._content})()
+
+
+class RecordingChatClient:
+    def __init__(self, content):
+        self._content = content
+        self.prompt = ""
+
+    def invoke(self, prompt):
+        self.prompt = prompt
         return type("FakeResponse", (), {"content": self._content})()
 
 

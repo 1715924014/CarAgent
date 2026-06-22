@@ -1,12 +1,20 @@
 import unittest
 
 from car_agent.graph_runtime import CarAgentGraphRuntime
-from car_agent.models import DialogueState, VehicleState
+from car_agent.models import DialogueState, IntentType, RiskLevel, ToolPlan, VehicleState
 
 
 class FailingPlanner:
     def plan(self, user_text):
         raise RuntimeError("planner unavailable")
+
+
+class FakePlanner:
+    def __init__(self, plan):
+        self._plan = plan
+
+    def plan(self, user_text):
+        return self._plan
 
 
 class CarAgentGraphRuntimeTest(unittest.TestCase):
@@ -120,6 +128,25 @@ class CarAgentGraphRuntimeTest(unittest.TestCase):
         self.assertEqual(runtime.vehicle.state.passenger_window_percent, 0)
         self.assertEqual(result.need_category, "comfort")
         self.assertEqual(result.response_strategy, "suggest_then_offer_action")
+
+    def test_over_eager_llm_navigation_for_planning_text_is_downgraded(self):
+        runtime = CarAgentGraphRuntime(
+            planner=FakePlanner(
+                ToolPlan(
+                    intent=IntentType.VEHICLE_CONTROL,
+                    tool="navigate_to",
+                    args={"target": "大理"},
+                    risk_level=RiskLevel.MEDIUM,
+                    requires_local_gate=True,
+                )
+            )
+        )
+
+        result = runtime.invoke("我想要去大理游玩，帮我规划一下路线")
+
+        self.assertEqual(runtime.vehicle.state.navigation_target, "")
+        self.assertEqual(result.need_category, "trip_planning")
+        self.assertIn("大理", result.message)
 
 
 if __name__ == "__main__":
