@@ -43,6 +43,12 @@ C:\Users\hbx78\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\p
 C:\Users\hbx78\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe -m pip install -e .
 ```
 
+如果当前环境不能访问 PyPI，但依赖已经通过 `requirements.txt` 安装完成，可以关闭隔离构建：
+
+```powershell
+C:\Users\hbx78\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe -m pip install -e . --no-build-isolation
+```
+
 ## 运行 HTTP API
 
 PowerShell:
