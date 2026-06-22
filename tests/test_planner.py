@@ -38,6 +38,8 @@ class PlannerTest(unittest.TestCase):
 
         self.assertEqual(plan.tool, "play_media")
         self.assertEqual(plan.args["query"], "\u7235\u58eb\u4e50")
+        self.assertEqual(planner.last_source, "llm")
+        self.assertEqual(planner.last_error, "")
 
     def test_hybrid_falls_back_for_invalid_llm_plan(self):
         invalid_plan = ToolPlan(
@@ -55,6 +57,8 @@ class PlannerTest(unittest.TestCase):
         plan = planner.plan("\u653e\u70b9\u8f7b\u97f3\u4e50")
 
         self.assertEqual(plan.tool, "play_media")
+        self.assertEqual(planner.last_source, "rules_fallback")
+        self.assertIn("UNKNOWN_TOOL", planner.last_error)
 
     def test_hybrid_falls_back_when_llm_raises(self):
         planner = HybridPlanner(primary=FailingPlanner(), fallback=RuleBasedPlanner())
@@ -62,6 +66,17 @@ class PlannerTest(unittest.TestCase):
         plan = planner.plan("\u4eca\u5929\u76ee\u7684\u5730\u5929\u6c14\u600e\u4e48\u6837")
 
         self.assertEqual(plan.tool, "search_weather")
+        self.assertEqual(planner.last_source, "rules_fallback")
+        self.assertIn("llm unavailable", planner.last_error)
+
+    def test_hybrid_falls_back_when_model_client_raises_generic_exception(self):
+        planner = HybridPlanner(primary=FailingApiPlanner(), fallback=RuleBasedPlanner())
+
+        plan = planner.plan("\u628a\u7a7a\u8c03\u8c03\u5230 24 \u5ea6")
+
+        self.assertEqual(plan.tool, "set_hvac_temperature")
+        self.assertEqual(planner.last_source, "rules_fallback")
+        self.assertIn("authentication failed", planner.last_error)
 
     def test_openai_planner_disabled_without_key(self):
         config = PlannerConfig(mode="llm", api_key=None, base_url=None, model="gpt-4.1-mini")
@@ -69,6 +84,25 @@ class PlannerTest(unittest.TestCase):
         planner = OpenAICompatiblePlanner(config)
 
         self.assertFalse(planner.available)
+
+    def test_openai_planner_extracts_markdown_json_response(self):
+        config = PlannerConfig(mode="llm", api_key="test-key", base_url="https://api.deepseek.com", model="deepseek-chat")
+        planner = OpenAICompatiblePlanner(config)
+        planner.available = True
+        planner._client = FakeChatClient(
+            "```json\n"
+            '{"intent":"vehicle_control","tool":"set_hvac_temperature",'
+            '"args":{"zone":"front","temperature_c":24},'
+            '"risk_level":"medium","requires_local_gate":true,'
+            '"user_confirmation_text":"我来把空调调到 24 度。"}'
+            "\n```"
+        )
+
+        plan = planner.plan("\u628a\u7a7a\u8c03\u8c03\u5230 24 \u5ea6")
+
+        self.assertEqual(plan.tool, "set_hvac_temperature")
+        self.assertEqual(plan.args["temperature_c"], 24)
+        self.assertEqual(planner.last_source, "llm")
 
 
 class FakePlanner:
@@ -82,6 +116,19 @@ class FakePlanner:
 class FailingPlanner:
     def plan(self, user_text):
         raise RuntimeError("llm unavailable")
+
+
+class FailingApiPlanner:
+    def plan(self, user_text):
+        raise Exception("authentication failed")
+
+
+class FakeChatClient:
+    def __init__(self, content):
+        self._content = content
+
+    def invoke(self, prompt):
+        return type("FakeResponse", (), {"content": self._content})()
 
 
 if __name__ == "__main__":

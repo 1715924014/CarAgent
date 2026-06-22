@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import asdict
 from pathlib import Path
 from typing import Iterator
@@ -53,6 +54,16 @@ class ChatResponse(BaseModel):
     dialogue_state: str
     pending_confirmation: bool
     vehicle_state: dict
+    planner_source: str = ""
+    planner_error: str = ""
+
+
+class RuntimeConfigResponse(BaseModel):
+    agent_mode: str
+    api_key_configured: bool
+    base_url: str
+    model: str
+    active_sessions: int
 
 
 def _vehicle_state_from_payload(payload: VehicleStatePayload | None) -> VehicleState | None:
@@ -81,6 +92,19 @@ def chat(request: ChatRequest) -> ChatResponse:
         dialogue_state=result.dialogue_state.value,
         pending_confirmation=result.pending_confirmation,
         vehicle_state=asdict(result.vehicle_state),
+        planner_source=result.planner_source,
+        planner_error=result.planner_error,
+    )
+
+
+@app.get("/runtime/config", response_model=RuntimeConfigResponse)
+def runtime_config() -> RuntimeConfigResponse:
+    return RuntimeConfigResponse(
+        agent_mode=os.getenv("CAR_AGENT_AGENT_MODE", "rules").strip().lower() or "rules",
+        api_key_configured=bool(os.getenv("OPENAI_API_KEY")),
+        base_url=os.getenv("OPENAI_BASE_URL", ""),
+        model=os.getenv("OPENAI_MODEL", "gpt-4.1-mini"),
+        active_sessions=session_store.count(),
     )
 
 

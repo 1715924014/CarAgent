@@ -24,3 +24,6 @@ class SessionStore:
         runtime = CarAgentGraphRuntime(vehicle_state=vehicle_state)
         self._sessions[new_session_id] = runtime
         return new_session_id, runtime
+
+    def count(self) -> int:
+        return len(self._sessions)

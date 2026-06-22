@@ -28,6 +28,8 @@ class GraphRunResult:
     pending_confirmation: bool
     vehicle_state: VehicleState
     events: tuple[str, ...]
+    planner_source: str
+    planner_error: str
 
 
 class CheckpointFactory:
@@ -86,6 +88,8 @@ class CarAgentGraphRuntime:
             pending_confirmation=bool(result.get("pending_confirmation", False)),
             vehicle_state=self.vehicle.state,
             events=tuple(result.get("events", [])),
+            planner_source=getattr(self.planner, "last_source", ""),
+            planner_error=getattr(self.planner, "last_error", ""),
         )
 
     def stream(self, user_text: str, user_confirmed: bool = False) -> Iterable[tuple[str, str]]:

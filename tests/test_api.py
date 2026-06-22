@@ -1,5 +1,6 @@
 import unittest
 import warnings
+from unittest.mock import patch
 
 warnings.filterwarnings(
     "ignore",
@@ -22,6 +23,7 @@ class ApiTest(unittest.TestCase):
         self.assertIn("session_id", body)
         self.assertEqual(body["dialogue_state"], "idle")
         self.assertFalse(body["pending_confirmation"])
+        self.assertEqual(body["planner_source"], "rules")
         self.assertIn("\u7a7a\u8c03\u5df2\u8c03\u5230 24 \u5ea6", body["message"])
         self.assertEqual(body["vehicle_state"]["hvac_temperature_c"], 24)
 
@@ -66,6 +68,27 @@ class ApiTest(unittest.TestCase):
         response = self.client.post("/chat", json={"text": ""})
 
         self.assertEqual(response.status_code, 422)
+
+    def test_runtime_config_reports_model_settings_without_key_value(self):
+        with patch.dict(
+            "os.environ",
+            {
+                "CAR_AGENT_AGENT_MODE": "hybrid",
+                "OPENAI_API_KEY": "secret-key",
+                "OPENAI_BASE_URL": "https://api.deepseek.com",
+                "OPENAI_MODEL": "deepseek-chat",
+            },
+            clear=True,
+        ):
+            response = self.client.get("/runtime/config")
+
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertEqual(body["agent_mode"], "hybrid")
+        self.assertTrue(body["api_key_configured"])
+        self.assertEqual(body["base_url"], "https://api.deepseek.com")
+        self.assertEqual(body["model"], "deepseek-chat")
+        self.assertNotIn("secret-key", str(body))
 
 
 if __name__ == "__main__":

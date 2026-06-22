@@ -39,12 +39,14 @@ const CarAgentDashboard = (() => {
     bindEvents();
     renderVehicleState();
     renderInspector();
+    loadRuntimeConfig();
     appendMessage("agent", "控制台已连接。可以从预设命令开始，也可以直接输入一句车内语音命令。");
   }
 
   function cacheElements() {
     el.sessionBadge = document.getElementById("sessionBadge");
     el.dialogueBadge = document.getElementById("dialogueBadge");
+    el.modeBadge = document.getElementById("modeBadge");
     el.chatForm = document.getElementById("chatForm");
     el.chatInput = document.getElementById("chatInput");
     el.chatLog = document.getElementById("chatLog");
@@ -111,6 +113,20 @@ const CarAgentDashboard = (() => {
       appendMessage("agent", response.message);
     } catch (error) {
       setError(error.message || "请求失败，请确认 FastAPI 服务正在运行。");
+    }
+  }
+
+  async function loadRuntimeConfig() {
+    try {
+      const response = await fetch("/runtime/config");
+      if (!response.ok) {
+        return;
+      }
+      const config = await response.json();
+      const keyState = config.api_key_configured ? "key:on" : "key:off";
+      el.modeBadge.textContent = `mode: ${config.agent_mode} / ${config.model} / ${keyState}`;
+    } catch {
+      el.modeBadge.textContent = "mode: unknown";
     }
   }
 
@@ -201,7 +217,7 @@ const CarAgentDashboard = (() => {
     state.vehicleState = { ...defaultVehicleState, ...response.vehicle_state };
     state.lastResponse = response;
     el.sessionBadge.textContent = `session: ${state.sessionId.slice(0, 8)}`;
-    el.dialogueBadge.textContent = `state: ${response.dialogue_state}`;
+    el.dialogueBadge.textContent = `state: ${response.dialogue_state} / planner: ${response.planner_source || "unknown"}`;
     el.confirmButton.disabled = !state.pendingConfirmation;
     el.confirmButton.classList.toggle("ready", state.pendingConfirmation);
     el.speedInput.value = state.vehicleState.speed_kph;

@@ -111,6 +111,42 @@ $env:OPENAI_MODEL="gpt-4.1-mini"
 
 没有 `OPENAI_API_KEY` 时，测试和默认运行不会访问真实模型。
 
+### DeepSeek 测试模型流程
+
+DeepSeek 使用 OpenAI 兼容接口时，在启动 `uvicorn` 的同一个 PowerShell 窗口里设置环境变量：
+
+```powershell
+conda activate caragent
+$env:CAR_AGENT_AGENT_MODE="hybrid"
+$env:OPENAI_API_KEY="<your-deepseek-key>"
+$env:OPENAI_BASE_URL="https://api.deepseek.com"
+$env:OPENAI_MODEL="deepseek-chat"
+python -m uvicorn car_agent.api:app --host 127.0.0.1 --port 8000
+```
+
+如果服务已经启动过，需要先停止旧的 `uvicorn` 再重新启动。Windows 里新设置的 `$env:` 只对当前 PowerShell 进程和它之后启动的子进程生效，已经运行中的服务不会自动读取新 key。
+
+启动后可以打开下面这个地址确认运行时配置：
+
+```text
+http://127.0.0.1:8000/runtime/config
+```
+
+返回里应该能看到：
+
+- `agent_mode` 是 `hybrid` 或 `llm`
+- `api_key_configured` 是 `true`
+- `base_url` 是 `https://api.deepseek.com`
+- `model` 是 `deepseek-chat`
+
+对话接口会返回 `planner_source` 和 `planner_error`：
+
+- `planner_source: "llm"`：模型规划成功，并通过本地工具注册表和安全网关。
+- `planner_source: "rules_fallback"`：已经尝试模型，但模型调用失败、返回格式非法或工具参数不安全，所以回退到规则模式。
+- `planner_source: "rules"`：当前就是规则模式，通常说明服务启动时没有读到 `CAR_AGENT_AGENT_MODE=hybrid|llm`。
+
+前端驾驶舱顶部也会显示当前模式、模型名和 key 是否已配置，方便直接判断是否接入了真实模型。
+
 ## 设计文档
 
 - `docs/superpowers/specs/2026-06-16-car-agent-design.md`
