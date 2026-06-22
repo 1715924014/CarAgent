@@ -42,6 +42,19 @@ class KnowledgeServiceTest(unittest.TestCase):
         self.assertIn("没有在当前车辆资料中找到", answer)
         self.assertNotIn("胎压报警", answer)
 
+    def test_plan_trip_returns_advice_and_navigation_offer(self):
+        message = self.service.plan_trip("大理")
+
+        self.assertIn("大理", message)
+        self.assertIn("路线", message)
+        self.assertIn("导航", message)
+
+    def test_recommend_comfort_action_for_fatigue(self):
+        message = self.service.recommend_comfort_action("fatigue")
+
+        self.assertIn("休息", message)
+        self.assertIn("安全", message)
+
 
 if __name__ == "__main__":
     unittest.main()

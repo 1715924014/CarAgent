@@ -92,6 +92,15 @@ class ToolRegistryTest(unittest.TestCase):
     def test_search_charging_stations_accepts_empty_args(self):
         self.registry.validate("search_charging_stations", {})
 
+    def test_plan_trip_requires_destination(self):
+        self.registry.validate("plan_trip", {"destination": "大理"})
+
+        with self.assertRaises(ValidationError):
+            self.registry.validate("plan_trip", {})
+
+    def test_comfort_recommendation_accepts_symptom(self):
+        self.registry.validate("recommend_comfort_action", {"symptom": "stuffy"})
+
 
 if __name__ == "__main__":
     unittest.main()

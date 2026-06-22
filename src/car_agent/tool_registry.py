@@ -118,6 +118,37 @@ class ToolRegistry:
                 requires_user_confirm_when_driving=False,
                 args={"query": ArgRule(str)},
             ),
+            "plan_trip": ToolMetadata(
+                name="plan_trip",
+                category="online_qa",
+                risk_level=RiskLevel.LOW,
+                permission="online_search",
+                requires_local_gate=False,
+                requires_user_confirm_when_driving=False,
+                args={
+                    "destination": ArgRule(str),
+                    "origin": ArgRule(str, required=False),
+                    "preferences": ArgRule(str, required=False),
+                },
+            ),
+            "recommend_destination": ToolMetadata(
+                name="recommend_destination",
+                category="online_qa",
+                risk_level=RiskLevel.LOW,
+                permission="online_search",
+                requires_local_gate=False,
+                requires_user_confirm_when_driving=False,
+                args={"preference": ArgRule(str, required=False)},
+            ),
+            "recommend_comfort_action": ToolMetadata(
+                name="recommend_comfort_action",
+                category="manual_qa",
+                risk_level=RiskLevel.LOW,
+                permission="local_advice",
+                requires_local_gate=False,
+                requires_user_confirm_when_driving=False,
+                args={"symptom": ArgRule(str)},
+            ),
         }
         return cls(tools)
 
