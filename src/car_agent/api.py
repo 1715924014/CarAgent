@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import json
 from dataclasses import asdict
+from pathlib import Path
 from typing import Iterator
 
 from fastapi import FastAPI
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
 from car_agent.models import VehicleState
@@ -14,6 +16,9 @@ from car_agent.session import SessionStore
 
 app = FastAPI(title="CarAgent LangGraph API", version="0.2.0")
 session_store = SessionStore()
+STATIC_DIR = Path(__file__).with_name("static")
+
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
 class VehicleStatePayload(BaseModel):
@@ -56,6 +61,11 @@ def _vehicle_state_from_payload(payload: VehicleStatePayload | None) -> VehicleS
     base = asdict(VehicleState())
     base.update(payload.model_dump(exclude_none=True))
     return VehicleState(**base)
+
+
+@app.get("/", include_in_schema=False)
+def dashboard() -> FileResponse:
+    return FileResponse(STATIC_DIR / "index.html")
 
 
 @app.post("/chat", response_model=ChatResponse)

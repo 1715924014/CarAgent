@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CarAgent 控制台</title>
+    <link rel="stylesheet" href="/static/styles.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">LangGraph vehicle agent</p>
+          <h1>CarAgent 控制台</h1>
+        </div>
+        <div class="status-strip" aria-label="runtime status">
+          <span id="sessionBadge">session: new</span>
+          <span id="modeBadge">mode: rules</span>
+          <span id="dialogueBadge">state: idle</span>
+        </div>
+      </header>
+
+      <section class="flow-panel" aria-labelledby="flowTitle">
+        <div class="section-heading">
+          <h2 id="flowTitle">运行链路</h2>
+          <span>输入如何穿过 Agent、校验和车辆工具</span>
+        </div>
+        <div class="flow" id="graphFlow">
+          <button class="flow-node" data-event="understanding">理解输入</button>
+          <button class="flow-node" data-event="planning">意图规划</button>
+          <button class="flow-node" data-event="safety">安全网关</button>
+          <button class="flow-node" data-event="tool">工具执行</button>
+          <button class="flow-node" data-event="final">数字人回复</button>
+        </div>
+      </section>
+
+      <section class="workspace">
+        <section class="panel architecture-panel" aria-labelledby="architectureTitle">
+          <div class="section-heading">
+            <h2 id="architectureTitle">系统结构</h2>
+            <span>本地规则默认运行，LLM 只作为可选 planner</span>
+          </div>
+          <ol class="architecture-list">
+            <li><strong>Planner</strong><span>规则、hybrid 或 LLM 生成 ToolPlan 候选</span></li>
+            <li><strong>ToolRegistry</strong><span>校验工具名、参数类型、范围和枚举</span></li>
+            <li><strong>SafetyGateway</strong><span>根据风险、车速、驾驶员状态决定放行、拒绝或二次确认</span></li>
+            <li><strong>VehicleSimulator</strong><span>执行通过网关的车辆能力并更新车况</span></li>
+            <li><strong>KnowledgeService</strong><span>处理天气、充电站和车辆手册问答</span></li>
+          </ol>
+        </section>
+
+        <section class="panel console-panel" aria-labelledby="consoleTitle">
+          <div class="section-heading">
+            <h2 id="consoleTitle">对话演示</h2>
+            <span>直接调用当前 FastAPI 接口</span>
+          </div>
+          <div class="preset-grid" id="presetGrid">
+            <button data-text="把空调调到 24 度">空调 24 度</button>
+            <button data-text="打开副驾车窗一点" data-speed="50">行驶中开窗</button>
+            <button data-text="导航到最近的充电站">导航充电站</button>
+            <button data-text="今天天气怎么样">天气问答</button>
+            <button data-text="胎压报警是什么意思">手册问答</button>
+            <button data-text="当前车辆状态怎么样">车辆状态</button>
+          </div>
+          <div class="chat-log" id="chatLog" aria-live="polite"></div>
+          <form class="chat-form" id="chatForm">
+            <input id="chatInput" name="chatInput" autocomplete="off" placeholder="输入一句车内语音命令" />
+            <button type="submit">发送</button>
+            <button type="button" id="confirmButton" class="confirm-button" disabled>确认执行</button>
+          </form>
+          <p class="error-line" id="errorLine"></p>
+        </section>
+
+        <aside class="panel vehicle-panel" aria-labelledby="vehicleTitle">
+          <div class="section-heading">
+            <h2 id="vehicleTitle">车辆状态</h2>
+            <span>下一次请求会携带这些模拟状态</span>
+          </div>
+          <div class="vehicle-controls">
+            <label>车速 km/h<input id="speedInput" type="number" min="0" max="160" value="0" /></label>
+            <label>网络<select id="networkSelect"><option value="true">可用</option><option value="false">不可用</option></select></label>
+          </div>
+          <dl class="state-grid" id="stateGrid"></dl>
+          <div class="car-visual" aria-label="vehicle cabin visualization">
+            <div class="car-body">
+              <div class="window-fill" id="windowFill"></div>
+              <span id="tempReadout">26C</span>
+            </div>
+          </div>
+        </aside>
+      </section>
+
+      <section class="bottom-row">
+        <section class="panel timeline-panel" aria-labelledby="timelineTitle">
+          <div class="section-heading">
+            <h2 id="timelineTitle">事件流</h2>
+            <span>来自 POST /chat/stream</span>
+          </div>
+          <div class="timeline" id="timeline"></div>
+        </section>
+        <section class="panel inspector-panel" aria-labelledby="inspectorTitle">
+          <div class="section-heading">
+            <h2 id="inspectorTitle">响应快照</h2>
+            <span>来自 POST /chat</span>
+          </div>
+          <pre id="responseInspector">{}</pre>
+        </section>
+      </section>
+    </main>
+    <script src="/static/app.js"></script>
+  </body>
+</html>

@@ -24,3 +24,6 @@ car-agent = "car_agent.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+car_agent = ["static/*"]
