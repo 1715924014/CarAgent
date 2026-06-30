@@ -107,8 +107,8 @@ const CarAgentDashboard = (() => {
     el.confirmButton.classList.remove("ready");
 
     try {
-      await playStream(text, confirmed);
       const response = await postChat(text, confirmed);
+      renderTimelineFromEvents(response.events || []);
       applyResponse(response);
       appendMessage("agent", response.message);
     } catch (error) {
@@ -148,54 +148,11 @@ const CarAgentDashboard = (() => {
     return response.json();
   }
 
-  async function playStream(text, confirmed) {
-    const payload = {
-      session_id: state.sessionId,
-      text,
-      user_confirmed: confirmed,
-      vehicle_state: buildVehiclePayload(),
-    };
-    const response = await fetch("/chat/stream", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
+  function renderTimelineFromEvents(events) {
+    events.forEach((event) => {
+      addTimeline(event, event);
+      highlightFlow(event);
     });
-    if (!response.ok || !response.body) {
-      addTimeline("error", `stream ${response.status}`);
-      return;
-    }
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) {
-        break;
-      }
-      buffer += decoder.decode(value, { stream: true });
-      const parts = buffer.split("\n\n");
-      buffer = parts.pop() || "";
-      parts.forEach(parseSseBlock);
-    }
-    if (buffer.trim()) {
-      parseSseBlock(buffer);
-    }
-  }
-
-  function parseSseBlock(block) {
-    const eventLine = block.split("\n").find((line) => line.startsWith("event:"));
-    const dataLine = block.split("\n").find((line) => line.startsWith("data:"));
-    const event = eventLine ? eventLine.slice(6).trim() : "message";
-    let message = "";
-    if (dataLine) {
-      try {
-        message = JSON.parse(dataLine.slice(5).trim()).message || "";
-      } catch {
-        message = dataLine.slice(5).trim();
-      }
-    }
-    addTimeline(event, message || event);
-    highlightFlow(event);
   }
 
   function buildVehiclePayload() {

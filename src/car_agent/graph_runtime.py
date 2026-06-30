@@ -11,6 +11,7 @@ from car_agent.graph_state import CarAgentGraphState
 from car_agent.interaction import (
     InteractionDecision,
     NeedAnalyzer,
+    NeedCategory,
     PendingSuggestion,
     ResponseStrategyType,
     RuleBasedActionPlanner,
@@ -105,7 +106,7 @@ class CarAgentGraphRuntime:
             events=tuple(result.get("events", [])),
             planner_source=getattr(self.planner, "last_source", ""),
             planner_error=getattr(self.planner, "last_error", ""),
-            need_category=getattr(result.get("user_need"), "category", ""),
+            need_category=self._resolve_need_category(result),
             response_strategy=getattr(result.get("interaction_decision"), "strategy", ""),
             pending_suggestion=self._pending_suggestion is not None,
         )
@@ -117,6 +118,22 @@ class CarAgentGraphRuntime:
                 yield event, result.message
             else:
                 yield event, event
+
+    @staticmethod
+    def _resolve_need_category(state: CarAgentGraphState) -> str:
+        category = getattr(state.get("user_need"), "category", None)
+        if category not in (None, NeedCategory.CHAT):
+            return category.value
+
+        plan = state.get("plan")
+        intent_categories = {
+            IntentType.VEHICLE_CONTROL: NeedCategory.DIRECT_CONTROL,
+            IntentType.VEHICLE_QUERY: NeedCategory.VEHICLE_QUERY,
+            IntentType.ONLINE_QA: NeedCategory.INFORMATION,
+            IntentType.MANUAL_QA: NeedCategory.INFORMATION,
+        }
+        resolved = intent_categories.get(getattr(plan, "intent", None), category)
+        return getattr(resolved, "value", "")
 
     def _build_graph(self):
         graph = StateGraph(CarAgentGraphState)

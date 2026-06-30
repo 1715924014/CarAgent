@@ -26,6 +26,13 @@ class DashboardTest(unittest.TestCase):
         self.assertEqual(js.status_code, 200)
         self.assertIn("CarAgentDashboard", js.text)
 
+    def test_dashboard_uses_single_chat_call_per_turn(self):
+        js = self.client.get("/static/app.js")
+
+        self.assertEqual(js.status_code, 200)
+        self.assertNotIn('fetch("/chat/stream"', js.text)
+        self.assertIn("response.events", js.text)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -31,6 +31,20 @@ class CarAgentGraphRuntimeTest(unittest.TestCase):
         self.assertIn("tool", result.events)
         self.assertIn("final", result.events)
 
+    def test_planned_intent_refines_generic_need_diagnostics(self):
+        cases = [
+            ("\u6253\u5f00\u526f\u9a7e\u8f66\u7a97\u4e00\u70b9", "direct_control"),
+            ("\u5f53\u524d\u8f66\u8f86\u72b6\u6001\u600e\u4e48\u6837", "vehicle_query"),
+            ("\u4eca\u5929\u76ee\u7684\u5730\u5929\u6c14\u600e\u4e48\u6837", "information"),
+        ]
+
+        for text, expected_category in cases:
+            with self.subTest(text=text):
+                runtime = CarAgentGraphRuntime(vehicle_state=VehicleState(speed_kph=50))
+                result = runtime.invoke(text)
+
+                self.assertEqual(result.need_category, expected_category)
+
     def test_driving_window_requires_and_accepts_confirmation(self):
         runtime = CarAgentGraphRuntime(vehicle_state=VehicleState(speed_kph=50))
 

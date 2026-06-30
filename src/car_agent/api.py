@@ -54,6 +54,7 @@ class ChatResponse(BaseModel):
     dialogue_state: str
     pending_confirmation: bool
     vehicle_state: dict
+    events: list[str] = Field(default_factory=list)
     planner_source: str = ""
     planner_error: str = ""
     need_category: str = ""
@@ -95,6 +96,7 @@ def chat(request: ChatRequest) -> ChatResponse:
         dialogue_state=result.dialogue_state.value,
         pending_confirmation=result.pending_confirmation,
         vehicle_state=asdict(result.vehicle_state),
+        events=list(result.events),
         planner_source=result.planner_source,
         planner_error=result.planner_error,
         need_category=result.need_category,

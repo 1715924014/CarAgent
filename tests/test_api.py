@@ -100,6 +100,27 @@ class ApiTest(unittest.TestCase):
         self.assertTrue(body["pending_suggestion"])
         self.assertEqual(body["vehicle_state"]["navigation_target"], "")
 
+    def test_chat_response_includes_graph_events_for_dashboard_timeline(self):
+        response = self.client.post("/chat", json={"text": "\u5bfc\u822a\u5230\u6700\u8fd1\u7684\u5145\u7535\u7ad9"})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.json()["events"],
+            ["understanding", "planning", "safety", "tool", "final"],
+        )
+
+    def test_chat_diagnostics_report_direct_vehicle_control_need(self):
+        response = self.client.post(
+            "/chat",
+            json={
+                "text": "\u6253\u5f00\u526f\u9a7e\u8f66\u7a97\u4e00\u70b9",
+                "vehicle_state": {"speed_kph": 50},
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["need_category"], "direct_control")
+
 
 if __name__ == "__main__":
     unittest.main()
