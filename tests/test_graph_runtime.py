@@ -1,4 +1,5 @@
 import unittest
+from datetime import UTC, datetime
 
 from car_agent.graph_runtime import CarAgentGraphRuntime
 from car_agent.models import DialogueState, IntentType, RiskLevel, ToolPlan, VehicleState
@@ -18,6 +19,50 @@ class FakePlanner:
 
 
 class CarAgentGraphRuntimeTest(unittest.TestCase):
+    def test_snapshot_restores_pending_confirmation_and_counter(self):
+        runtime = CarAgentGraphRuntime(vehicle_state=VehicleState(speed_kph=50))
+        runtime.invoke("\u6253\u5f00\u526f\u9a7e\u8f66\u7a97\u4e00\u70b9")
+        snapshot = runtime.snapshot(
+            "session-1",
+            datetime(2026, 6, 30, tzinfo=UTC),
+        )
+
+        restored = CarAgentGraphRuntime.from_snapshot(snapshot)
+        result = restored.invoke("\u786e\u8ba4", user_confirmed=True)
+
+        self.assertEqual(restored.vehicle.state.passenger_window_percent, 30)
+        self.assertFalse(result.pending_confirmation)
+        self.assertEqual(snapshot.command_counter, 0)
+        self.assertEqual(restored._counter, 1)
+
+    def test_snapshot_copies_vehicle_state(self):
+        runtime = CarAgentGraphRuntime(vehicle_state=VehicleState(hvac_temperature_c=24))
+
+        snapshot = runtime.snapshot(
+            "session-1",
+            datetime(2026, 6, 30, tzinfo=UTC),
+        )
+        runtime.vehicle.state.hvac_temperature_c = 20
+
+        self.assertEqual(snapshot.vehicle_state.hvac_temperature_c, 24)
+
+    def test_stream_emits_progress_before_vehicle_mutation(self):
+        runtime = CarAgentGraphRuntime()
+        stream = runtime.stream("\u628a\u7a7a\u8c03\u8c03\u5230 24 \u5ea6")
+
+        first_event, first_result = next(stream)
+
+        self.assertEqual(first_event, "understanding")
+        self.assertIsNone(first_result)
+        self.assertEqual(runtime.vehicle.state.hvac_temperature_c, 26)
+
+        remaining = list(stream)
+        self.assertEqual(
+            [event for event, _ in remaining],
+            ["planning", "safety", "tool", "final", "result"],
+        )
+        self.assertEqual(remaining[-1][1].vehicle_state.hvac_temperature_c, 24)
+
     def test_hvac_flow_uses_langgraph_runtime(self):
         runtime = CarAgentGraphRuntime(vehicle_state=VehicleState(speed_kph=0))
 
