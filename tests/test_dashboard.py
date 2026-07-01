@@ -1,4 +1,10 @@
 import unittest
+import warnings
+
+warnings.filterwarnings(
+    "ignore",
+    message="Using `httpx` with `starlette.testclient` is deprecated.*",
+)
 
 from fastapi.testclient import TestClient
 
@@ -26,12 +32,26 @@ class DashboardTest(unittest.TestCase):
         self.assertEqual(js.status_code, 200)
         self.assertIn("CarAgentDashboard", js.text)
 
-    def test_dashboard_uses_single_chat_call_per_turn(self):
+    def test_dashboard_uses_stream_as_the_only_turn_request(self):
         js = self.client.get("/static/app.js")
 
         self.assertEqual(js.status_code, 200)
-        self.assertNotIn('fetch("/chat/stream"', js.text)
-        self.assertIn("response.events", js.text)
+        self.assertIn('fetch("/chat/stream"', js.text)
+        self.assertNotIn('fetch("/chat"', js.text)
+        self.assertIn('event === "result"', js.text)
+        self.assertIn('event === "error"', js.text)
+        self.assertIn("TextDecoder", js.text)
+
+    def test_dashboard_labels_response_snapshot_as_streamed(self):
+        response = self.client.get("/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertRegex(
+            response.text,
+            r'(?s)<section class="panel inspector-panel".*?'
+            r'<span>来自 POST /chat/stream</span>.*?'
+            r'<pre id="responseInspector">',
+        )
 
 
 if __name__ == "__main__":

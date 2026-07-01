@@ -107,10 +107,7 @@ const CarAgentDashboard = (() => {
     el.confirmButton.classList.remove("ready");
 
     try {
-      const response = await postChat(text, confirmed);
-      renderTimelineFromEvents(response.events || []);
-      applyResponse(response);
-      appendMessage("agent", response.message);
+      await streamChat(text, confirmed);
     } catch (error) {
       setError(error.message || "请求失败，请确认 FastAPI 服务正在运行。");
     }
@@ -130,29 +127,70 @@ const CarAgentDashboard = (() => {
     }
   }
 
-  async function postChat(text, confirmed) {
-    const payload = {
-      session_id: state.sessionId,
-      text,
-      user_confirmed: confirmed,
-      vehicle_state: buildVehiclePayload(),
-    };
-    const response = await fetch("/chat", {
+  async function streamChat(text, confirmed) {
+    const response = await fetch("/chat/stream", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "text/event-stream",
+      },
+      body: JSON.stringify({
+        session_id: state.sessionId,
+        text,
+        user_confirmed: confirmed,
+        vehicle_state: buildVehiclePayload(),
+      }),
     });
-    if (!response.ok) {
-      throw new Error(`POST /chat failed: ${response.status}`);
+    if (!response.ok || !response.body) {
+      throw new Error(`POST /chat/stream failed: ${response.status}`);
     }
-    return response.json();
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let receivedResult = false;
+    while (true) {
+      const { done, value } = await reader.read();
+      buffer += decoder.decode(value || new Uint8Array(), { stream: !done });
+      const blocks = buffer.split("\n\n");
+      buffer = blocks.pop() || "";
+      blocks.filter(Boolean).forEach((block) => {
+        receivedResult = handleSseBlock(block) || receivedResult;
+      });
+      if (done) {
+        if (buffer.trim()) {
+          receivedResult = handleSseBlock(buffer) || receivedResult;
+        }
+        break;
+      }
+    }
+    if (!receivedResult) {
+      throw new Error("流式响应未返回最终结果。");
+    }
   }
 
-  function renderTimelineFromEvents(events) {
-    events.forEach((event) => {
-      addTimeline(event, event);
-      highlightFlow(event);
-    });
+  function handleSseBlock(block) {
+    const lines = block.split("\n");
+    const eventLine = lines.find((line) => line.startsWith("event:"));
+    const dataLine = lines.find((line) => line.startsWith("data:"));
+    const event = (eventLine || "event: message").slice(6).trim();
+    const data = JSON.parse((dataLine || "data: {}").slice(5).trim());
+    if (event === "session") {
+      state.sessionId = data.session_id;
+      el.sessionBadge.textContent = `session: ${state.sessionId.slice(0, 8)}`;
+      return false;
+    }
+    if (event === "result") {
+      applyResponse(data);
+      appendMessage("agent", data.message);
+      return true;
+    }
+    if (event === "error") {
+      throw new Error(data.message || "会话处理失败，请稍后重试。");
+    }
+    addTimeline(event, data.message || event);
+    highlightFlow(event);
+    return false;
   }
 
   function buildVehiclePayload() {

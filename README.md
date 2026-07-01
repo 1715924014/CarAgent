@@ -103,6 +103,24 @@ POST http://127.0.0.1:8000/chat/stream
 Accept: text/event-stream
 ```
 
+`/chat/stream` 每轮只执行一次 LangGraph。响应依次包含 `session`、当前路径实际经过的
+`understanding` / `planning` / `safety` / `tool`、`final`，最后以 `result` 返回与
+`/chat` 相同的完整响应。执行或持久化失败时返回 `error`，不会再返回成功的 `result`。
+
+## 会话持久化
+
+会话默认保存到本地 SQLite，服务重启后仍可恢复车辆状态、待确认操作和待执行建议。
+空闲会话默认保留 24 小时：
+
+```powershell
+$env:CAR_AGENT_SESSION_DB = ".car_agent/sessions.db"
+$env:CAR_AGENT_SESSION_TTL_SECONDS = "86400"
+```
+
+`SessionRepository` 将存储实现与 Agent 解耦。后续安装 MySQL 后可以增加对应的持久化
+适配器；Redis 用于多实例缓存、分布式会话锁和 TTL，不需要修改 FastAPI、LangGraph
+或前端 SSE 协议。
+
 ## Agent 模式
 
 默认使用本地规则模式，不需要 API key：
