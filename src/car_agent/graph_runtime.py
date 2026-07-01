@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import pickle
-from dataclasses import dataclass
-from typing import Iterable
+from dataclasses import asdict, dataclass
+from datetime import datetime
+from typing import Iterator
 
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, StateGraph
@@ -21,6 +22,7 @@ from car_agent.knowledge import KnowledgeService
 from car_agent.models import DialogueState, GatewayDecisionType, IntentType, RiskLevel, ToolPlan, VehicleState
 from car_agent.planner import Planner, build_planner_from_env
 from car_agent.safety_gateway import SafetyGateway
+from car_agent.session_snapshot import SessionSnapshot
 from car_agent.tool_registry import ToolRegistry, ValidationError
 from car_agent.vehicle_simulator import VehicleSimulator
 
@@ -81,7 +83,70 @@ class CarAgentGraphRuntime:
         self._graph = self._build_graph()
 
     def invoke(self, user_text: str, user_confirmed: bool = False) -> GraphRunResult:
-        initial_state: CarAgentGraphState = {
+        result = self._graph.invoke(
+            self._initial_state(user_text, user_confirmed),
+            config=self._next_config(),
+        )
+        return self._apply_graph_result(result)
+
+    def stream(
+        self,
+        user_text: str,
+        user_confirmed: bool = False,
+    ) -> Iterator[tuple[str, GraphRunResult | None]]:
+        latest_state: CarAgentGraphState | None = None
+        emitted_count = 0
+        for part in self._graph.stream(
+            self._initial_state(user_text, user_confirmed),
+            config=self._next_config(),
+            stream_mode=("updates", "values"),
+            version="v2",
+        ):
+            if part["type"] != "values":
+                continue
+            latest_state = part["data"]
+            events = latest_state.get("events", [])
+            while emitted_count < len(events):
+                yield events[emitted_count], None
+                emitted_count += 1
+        if latest_state is None:
+            raise RuntimeError("LangGraph stream completed without a final state")
+        yield "result", self._apply_graph_result(latest_state)
+
+    def snapshot(self, session_id: str, updated_at: datetime) -> SessionSnapshot:
+        return SessionSnapshot(
+            schema_version=1,
+            session_id=session_id,
+            dialogue_state=self.state,
+            vehicle_state=VehicleState(**asdict(self.vehicle.state)),
+            pending_plan=self._copy_plan(self._pending_plan),
+            pending_suggestion=self._copy_suggestion(self._pending_suggestion),
+            command_counter=self._counter,
+            updated_at=updated_at,
+        )
+
+    @classmethod
+    def from_snapshot(
+        cls,
+        snapshot: SessionSnapshot,
+        **kwargs,
+    ) -> CarAgentGraphRuntime:
+        runtime = cls(
+            vehicle_state=VehicleState(**asdict(snapshot.vehicle_state)),
+            **kwargs,
+        )
+        runtime.state = snapshot.dialogue_state
+        runtime._pending_plan = cls._copy_plan(snapshot.pending_plan)
+        runtime._pending_suggestion = cls._copy_suggestion(snapshot.pending_suggestion)
+        runtime._counter = snapshot.command_counter
+        return runtime
+
+    def _initial_state(
+        self,
+        user_text: str,
+        user_confirmed: bool,
+    ) -> CarAgentGraphState:
+        return {
             "user_text": user_text,
             "user_confirmed": user_confirmed,
             "vehicle_state": self.vehicle.state,
@@ -91,13 +156,19 @@ class CarAgentGraphRuntime:
             "pending_confirmation": False,
             "pending_suggestion": self._pending_suggestion,
         }
+
+    def _next_config(self) -> dict:
         self._graph_turn += 1
-        result = self._graph.invoke(
-            initial_state,
-            config={"configurable": {"thread_id": f"car-agent-runtime-{id(self)}-{self._graph_turn}"}},
-        )
+        return {
+            "configurable": {
+                "thread_id": f"car-agent-runtime-{id(self)}-{self._graph_turn}",
+            }
+        }
+
+    def _apply_graph_result(self, result: CarAgentGraphState) -> GraphRunResult:
         self.state = result["dialogue_state"]
         self._pending_plan = result.get("pending_plan")
+        self._pending_suggestion = result.get("pending_suggestion")
         return GraphRunResult(
             message=result.get("message", ""),
             dialogue_state=self.state,
@@ -111,13 +182,31 @@ class CarAgentGraphRuntime:
             pending_suggestion=self._pending_suggestion is not None,
         )
 
-    def stream(self, user_text: str, user_confirmed: bool = False) -> Iterable[tuple[str, str]]:
-        result = self.invoke(user_text, user_confirmed=user_confirmed)
-        for event in result.events:
-            if event == "final":
-                yield event, result.message
-            else:
-                yield event, event
+    @staticmethod
+    def _copy_plan(plan: ToolPlan | None) -> ToolPlan | None:
+        if plan is None:
+            return None
+        return ToolPlan(
+            intent=plan.intent,
+            tool=plan.tool,
+            args=dict(plan.args),
+            risk_level=plan.risk_level,
+            requires_local_gate=plan.requires_local_gate,
+            user_confirmation_text=plan.user_confirmation_text,
+        )
+
+    @staticmethod
+    def _copy_suggestion(
+        suggestion: PendingSuggestion | None,
+    ) -> PendingSuggestion | None:
+        if suggestion is None:
+            return None
+        return PendingSuggestion(
+            kind=suggestion.kind,
+            tool=suggestion.tool,
+            args=dict(suggestion.args),
+            message=suggestion.message,
+        )
 
     @staticmethod
     def _resolve_need_category(state: CarAgentGraphState) -> str:
@@ -235,9 +324,13 @@ class CarAgentGraphRuntime:
         if decision.strategy == ResponseStrategyType.EXECUTE_TOOL:
             if decision.tool_plan is not None:
                 self._pending_suggestion = None
-                return {"plan": decision.tool_plan, "skip_planner": True}
+                return {
+                    "plan": decision.tool_plan,
+                    "skip_planner": True,
+                    "pending_suggestion": None,
+                }
             self._pending_suggestion = None
-            return {}
+            return {"pending_suggestion": None}
         if decision.strategy == ResponseStrategyType.ASK_CLARIFICATION:
             self._pending_suggestion = None
             return {

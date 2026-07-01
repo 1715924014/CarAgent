@@ -1,166 +1,55 @@
 # CarAgent
 
-车载智能对话数字人 Agent MVP。
+CarAgent 是一个可在本地运行的车载智能对话 Agent MVP。它使用 LangGraph 编排需求识别、意图规划、安全校验、工具执行与回复生成，并提供 CLI、FastAPI、SSE 和内置驾驶舱页面。
 
-## 当前目标
+## 阅读指南
 
-本项目实现一个本地可运行的车载 Agent 垂直切片：
+- [操作手册](docs/操作手册.md)：从安装到完整功能体验、接口调用和故障排查。
+- [项目说明](docs/项目说明.md)：理解架构、数据流、会话持久化、测试和扩展方式。
 
-- 文本输入模拟语音入口
-- LangGraph 状态图编排对话流程
-- 默认规则型 planner，可选 OpenAI 兼容 LLM/hybrid 模式
-- 本地安全网关裁决控车命令
-- 车辆能力模拟器执行工具
-- Mock 联网问答和车辆知识问答
-- FastAPI REST、SSE 和内置前端驾驶舱
+## 核心能力
 
-## 安装依赖
+- 本地规则、OpenAI 兼容 LLM、hybrid 回退三种 Planner 模式
+- 空调、车窗、导航、媒体和车辆状态等模拟能力
+- SafetyGateway 本地安全校验与行驶中敏感操作确认
+- LangGraph 节点级 SSE 事件流
+- SQLite 会话持久化、24 小时默认空闲 TTL 和重启恢复
+- 单次流式请求驱动的内置驾驶舱页面
 
-PowerShell:
+## 快速开始
+
+需要 Python 3.12 或更高版本。PowerShell：
 
 ```powershell
 conda activate caragent
 python -m pip install -r requirements.txt
 python -m pip install -e . --no-build-isolation
+$env:CAR_AGENT_AGENT_MODE="rules"
+python -m uvicorn car_agent.api:app --host 127.0.0.1 --port 8000
 ```
 
-如果使用 Codex 内置 Python，也可以替换为对应的 `python.exe` 绝对路径。
+打开 `http://127.0.0.1:8000/`。规则模式不需要 API Key。
 
-## 运行测试
-
-PowerShell:
+## 验证项目
 
 ```powershell
-conda activate caragent
 python -m unittest discover -s tests -v
 python -m compileall -q src tests
 ```
 
-## 运行 CLI Demo
-
-PowerShell:
+## 常用配置
 
 ```powershell
-conda activate caragent
-python -m car_agent.cli
-```
-
-示例输入：
-
-```text
-把空调调到 24 度
-打开副驾车窗一点
-导航到最近的充电站
-今天天气怎么样
-胎压报警是什么意思
-当前车辆状态怎么样
-```
-
-## 运行 HTTP API 和前端驾驶舱
-
-PowerShell:
-
-```powershell
-conda activate caragent
-python -m uvicorn car_agent.api:app --host 127.0.0.1 --port 8000
-```
-
-启动后打开：
-
-```text
-http://127.0.0.1:8000/
-```
-
-前端驾驶舱可以直观看到：
-
-- 对话命令和数字人回复
-- LangGraph 节点流转
-- SafetyGateway 安全网关状态
-- 车辆状态实时变化
-- `/chat/stream` 事件时间线
-
-## 智能交互层
-
-系统会先识别用户真实需求，再决定回答、追问、建议下一步或执行车控工具：
-
-- `我想要去大理游玩，帮我规划一下路线`：返回路线/游玩建议，不直接导航。
-- `开始导航`：如果上一轮有导航建议，才执行导航工具。
-- `车里有点闷`：先建议通风并询问是否打开车窗。
-- `导航到大理`：明确导航命令会直接进入本地工具和安全网关。
-
-`/chat` 返回 `need_category`、`response_strategy`、`pending_suggestion`，用于判断系统为什么这样响应。
-
-同步接口：
-
-```text
-POST http://127.0.0.1:8000/chat
-```
-
-流式接口：
-
-```text
-POST http://127.0.0.1:8000/chat/stream
-Accept: text/event-stream
-```
-
-## Agent 模式
-
-默认使用本地规则模式，不需要 API key：
-
-```powershell
-$env:CAR_AGENT_AGENT_MODE="rules"
-```
-
-可选模式：
-
-```powershell
-$env:CAR_AGENT_AGENT_MODE="hybrid"
+$env:CAR_AGENT_SESSION_DB=".car_agent/sessions.db"
+$env:CAR_AGENT_SESSION_TTL_SECONDS="86400"
+$env:CAR_AGENT_AGENT_MODE="rules"  # rules、hybrid 或 llm
 $env:OPENAI_API_KEY="<your-key>"
 $env:OPENAI_BASE_URL="<optional-openai-compatible-endpoint>"
 $env:OPENAI_MODEL="gpt-4.1-mini"
 ```
 
-没有 `OPENAI_API_KEY` 时，测试和默认运行不会访问真实模型。
+MySQL 和 Redis 尚未接入运行时；迁移边界和建议步骤见[项目说明](docs/项目说明.md#替换存储与引入-redis)。
 
-### DeepSeek 测试模型流程
+## 设计资料
 
-DeepSeek 使用 OpenAI 兼容接口时，在启动 `uvicorn` 的同一个 PowerShell 窗口里设置环境变量：
-
-```powershell
-conda activate caragent
-$env:CAR_AGENT_AGENT_MODE="hybrid"
-$env:OPENAI_API_KEY="<your-deepseek-key>"
-$env:OPENAI_BASE_URL="https://api.deepseek.com"
-$env:OPENAI_MODEL="deepseek-chat"
-python -m uvicorn car_agent.api:app --host 127.0.0.1 --port 8000
-```
-
-如果服务已经启动过，需要先停止旧的 `uvicorn` 再重新启动。Windows 里新设置的 `$env:` 只对当前 PowerShell 进程和它之后启动的子进程生效，已经运行中的服务不会自动读取新 key。
-
-启动后可以打开下面这个地址确认运行时配置：
-
-```text
-http://127.0.0.1:8000/runtime/config
-```
-
-返回里应该能看到：
-
-- `agent_mode` 是 `hybrid` 或 `llm`
-- `api_key_configured` 是 `true`
-- `base_url` 是 `https://api.deepseek.com`
-- `model` 是 `deepseek-chat`
-
-对话接口会返回 `planner_source` 和 `planner_error`：
-
-- `planner_source: "llm"`：模型规划成功，并通过本地工具注册表和安全网关。
-- `planner_source: "rules_fallback"`：已经尝试模型，但模型调用失败、返回格式非法或工具参数不安全，所以回退到规则模式。
-- `planner_source: "rules"`：当前就是规则模式，通常说明服务启动时没有读到 `CAR_AGENT_AGENT_MODE=hybrid|llm`。
-
-前端驾驶舱顶部也会显示当前模式、模型名和 key 是否已配置，方便直接判断是否接入了真实模型。
-
-## 设计文档
-
-- `docs/superpowers/specs/2026-06-16-car-agent-design.md`
-- `docs/superpowers/plans/2026-06-16-car-agent-mvp.md`
-- `docs/superpowers/specs/2026-06-22-car-agent-dashboard-design.md`
-- `docs/superpowers/plans/2026-06-22-car-agent-dashboard.md`
+历史设计与实施计划保存在 `docs/superpowers/specs/` 和 `docs/superpowers/plans/`，适合追溯功能决策。

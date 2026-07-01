@@ -1,25 +1,28 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
+from contextlib import asynccontextmanager
 from dataclasses import asdict
 from pathlib import Path
 from typing import Iterator
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
-from car_agent.models import VehicleState
-from car_agent.session import SessionStore
+from car_agent.graph_runtime import GraphRunResult
+from car_agent.session import (
+    SessionStore,
+    SessionStoreError,
+    build_session_store_from_env,
+)
 
 
-app = FastAPI(title="CarAgent LangGraph API", version="0.2.0")
-session_store = SessionStore()
+logger = logging.getLogger(__name__)
 STATIC_DIR = Path(__file__).with_name("static")
-
-app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
 class VehicleStatePayload(BaseModel):
@@ -70,26 +73,11 @@ class RuntimeConfigResponse(BaseModel):
     active_sessions: int
 
 
-def _vehicle_state_from_payload(payload: VehicleStatePayload | None) -> VehicleState | None:
-    if payload is None:
-        return None
-    base = asdict(VehicleState())
-    base.update(payload.model_dump(exclude_none=True))
-    return VehicleState(**base)
+def _vehicle_patch(payload: VehicleStatePayload | None) -> dict:
+    return {} if payload is None else payload.model_dump(exclude_none=True)
 
 
-@app.get("/", include_in_schema=False)
-def dashboard() -> FileResponse:
-    return FileResponse(STATIC_DIR / "index.html")
-
-
-@app.post("/chat", response_model=ChatResponse)
-def chat(request: ChatRequest) -> ChatResponse:
-    session_id, runtime = session_store.get_or_create(
-        request.session_id,
-        vehicle_state=_vehicle_state_from_payload(request.vehicle_state),
-    )
-    result = runtime.invoke(request.text, user_confirmed=request.user_confirmed)
+def _chat_response(session_id: str, result: GraphRunResult) -> ChatResponse:
     return ChatResponse(
         session_id=session_id,
         message=result.message,
@@ -105,31 +93,104 @@ def chat(request: ChatRequest) -> ChatResponse:
     )
 
 
-@app.get("/runtime/config", response_model=RuntimeConfigResponse)
-def runtime_config() -> RuntimeConfigResponse:
-    return RuntimeConfigResponse(
-        agent_mode=os.getenv("CAR_AGENT_AGENT_MODE", "rules").strip().lower() or "rules",
-        api_key_configured=bool(os.getenv("OPENAI_API_KEY")),
-        base_url=os.getenv("OPENAI_BASE_URL", ""),
-        model=os.getenv("OPENAI_MODEL", "gpt-4.1-mini"),
-        active_sessions=session_store.count(),
+def create_app(store: SessionStore | None = None) -> FastAPI:
+    active_store = store
+
+    def get_store() -> SessionStore:
+        nonlocal active_store
+        if active_store is None:
+            active_store = build_session_store_from_env()
+        return active_store
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI):
+        get_store()
+        yield
+
+    application = FastAPI(
+        title="CarAgent LangGraph API",
+        version="0.3.0",
+        lifespan=lifespan,
+    )
+    application.mount(
+        "/static",
+        StaticFiles(directory=STATIC_DIR),
+        name="static",
     )
 
+    @application.get("/", include_in_schema=False)
+    def dashboard() -> FileResponse:
+        return FileResponse(STATIC_DIR / "index.html")
 
-@app.post("/chat/stream")
-def chat_stream(request: ChatRequest) -> StreamingResponse:
-    session_id, runtime = session_store.get_or_create(
-        request.session_id,
-        vehicle_state=_vehicle_state_from_payload(request.vehicle_state),
-    )
+    @application.post("/chat", response_model=ChatResponse)
+    def chat(request: ChatRequest) -> ChatResponse:
+        session_id = get_store().resolve_session_id(request.session_id)
+        try:
+            result = get_store().run_turn(
+                session_id,
+                request.text,
+                request.user_confirmed,
+                _vehicle_patch(request.vehicle_state),
+            )
+        except SessionStoreError as exc:
+            logger.exception("chat session failed")
+            raise HTTPException(
+                status_code=503,
+                detail=exc.user_message,
+            ) from exc
+        return _chat_response(session_id, result)
 
-    def iter_events() -> Iterator[str]:
-        yield _sse("session", {"session_id": session_id})
-        for event, data in runtime.stream(request.text, user_confirmed=request.user_confirmed):
-            yield _sse(event, {"message": data})
+    @application.get("/runtime/config", response_model=RuntimeConfigResponse)
+    def runtime_config() -> RuntimeConfigResponse:
+        return RuntimeConfigResponse(
+            agent_mode=os.getenv("CAR_AGENT_AGENT_MODE", "rules").strip().lower()
+            or "rules",
+            api_key_configured=bool(os.getenv("OPENAI_API_KEY")),
+            base_url=os.getenv("OPENAI_BASE_URL", ""),
+            model=os.getenv("OPENAI_MODEL", "gpt-4.1-mini"),
+            active_sessions=get_store().count(),
+        )
 
-    return StreamingResponse(iter_events(), media_type="text/event-stream")
+    @application.post("/chat/stream")
+    def chat_stream(request: ChatRequest) -> StreamingResponse:
+        session_id = get_store().resolve_session_id(request.session_id)
+
+        def iter_events() -> Iterator[str]:
+            yield _sse("session", {"session_id": session_id})
+            try:
+                for event, result in get_store().stream_turn(
+                    session_id,
+                    request.text,
+                    request.user_confirmed,
+                    _vehicle_patch(request.vehicle_state),
+                ):
+                    if event == "result" and result is not None:
+                        yield _sse(
+                            "result",
+                            _chat_response(session_id, result).model_dump(),
+                        )
+                    else:
+                        yield _sse(event, {"message": event})
+            except SessionStoreError as exc:
+                logger.exception("streaming chat session failed")
+                yield _sse(
+                    "error",
+                    {"code": exc.code, "message": exc.user_message},
+                )
+
+        return StreamingResponse(
+            iter_events(),
+            media_type="text/event-stream",
+        )
+
+    return application
 
 
 def _sse(event: str, data: dict) -> str:
-    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+    return (
+        f"event: {event}\n"
+        f"data: {json.dumps(data, ensure_ascii=False)}\n\n"
+    )
+
+
+app = create_app()
